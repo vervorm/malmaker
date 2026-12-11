@@ -398,6 +398,14 @@ function pullFor(P, X, Y, lidK) {
   if (P.layer === lidK) return { a: 2, s: 1 };
   const nx = X.length - 2, ny = Y.length - 2;
   const endX = P.i === 0 || P.i === nx, endY = P.j === 0 || P.j === ny;
+  // hoeken: open vlak draait mee rond het midden (tegen de klok), zodat de 4 hoeken echt hetzelfde blok zijn
+  if (endX && endY) {
+    const sx = P.i === 0 ? -1 : 1, sy = P.j === 0 ? -1 : 1;
+    if (sx < 0 && sy < 0) return { a: 1, s: -1 };
+    if (sx > 0 && sy < 0) return { a: 0, s: 1 };
+    if (sx > 0 && sy > 0) return { a: 1, s: 1 };
+    return { a: 0, s: -1 };
+  }
   if (endY) return { a: 1, s: P.j === 0 ? -1 : 1 };
   if (endX) return { a: 0, s: P.i === 0 ? -1 : 1 };
   if (P.layer === 0) return { a: 2, s: -1 };
@@ -908,9 +916,32 @@ function classify(pieces) {
     if (!groups.has(sig)) groups.set(sig, []);
     groups.get(sig).push(p);
   }
+  // echte controle: een lid hoort enkel bij de groep als het door draaien rond Z (0/90/180/270°) samenvalt
+  const ctr = (sh) => { const b = bounds(sh); return [0, 1, 2].map((a) => (b.min[a] + b.max[a]) / 2); };
+  const congruent = (ref, sh) => {
+    const v = safeVol(ref), cr = ctr(ref);
+    for (const ang of [0, 90, 180, 270]) {
+      try {
+        let t = sh.clone(); const c = ctr(t);
+        if (ang) t = t.rotate(ang, c, [0, 0, 1]);
+        const c2 = ctr(t); t = t.translate(cr.map((x, a) => x - c2[a]));
+        if (safeVol(ref.clone().intersect(t)) > v * 0.995) return true;
+      } catch {}
+    }
+    return false;
+  };
+  const split = [];
+  for (const [, ps] of groups) {
+    const subs = [];
+    for (const p of ps) {
+      const g = subs.find((sg) => congruent(sg[0].shape, p.shape));
+      if (g) g.push(p); else subs.push([p]);
+    }
+    split.push(...subs);
+  }
   let idx = 0;
   const byName = {};
-  for (const [, ps] of groups) {
+  for (const ps of split) {
     const base = ps[0].name;
     byName[base] = (byName[base] || 0) + 1;
     const id = `${base}${byName[base] > 1 ? '-' + String.fromCharCode(96 + byName[base]) : ''}`;
