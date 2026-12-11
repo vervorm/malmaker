@@ -682,7 +682,7 @@
             <label>Hoek tandflank (°)<input type="number" min="0" max="45" step="0.5" bind:value={mold.tgDraft} /></label>
             <label>Afstand tot holte<input type="number" min="3" step="0.5" bind:value={mold.tgDist} /></label>
           </div>
-          <p class="muted">Trapeziumvormige tand in de losrichting, open aan de buitenkant (het open gipsvlak) en stoppend op 'afstand tot holte' van de vorm: de tand komt nooit in de holte. Losrichting: wand- en hoekstukken buitenkant open, vloer onderkant open, deksel bovenkant open. De gietbaarheidscheck kijkt naar de vorm; tand en groef pelt de siliconen los.</p>
+          <p class="muted">Tand met ronde kop en schuine flanken, in de losrichting, open aan de buitenkant (het open gipsvlak) en stoppend op 'afstand tot holte' van de vorm: de tand komt nooit in de holte. Losrichting: wand- en hoekstukken buitenkant open, vloer onderkant open, deksel bovenkant open. De gietbaarheidscheck kijkt naar de vorm; tand en groef pelt de siliconen los.</p>
         {/if}
         <label class="row small">Speling<input type="number" step="0.05" bind:value={mold.clearance} /></label>
         <button class="primary" disabled={!!busy} onclick={generate}>{moldInfo ? 'Maldelen opnieuw genereren' : 'Maldelen genereren'}</button>

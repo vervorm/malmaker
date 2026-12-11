@@ -479,16 +479,16 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
         const [Mp, Fp] = sign > 0 ? [A, B] : [B, A];
         try {
           // over de volle celdiepte in de losrichting: de groef heeft nergens een bodem
-          // tand en groef open aan het open gipsvlak (buitenkant) en stoppend op 'tgDist' van de holte
+          // tand en groef open aan het open gipsvlak (buitenkant), met ronde kop op 'tgDist' van de holte
           const thick = p === 2 ? (ps < 0 ? floor : lid) : wall;
-          const L = Math.max(6, thick - tgDist);
-          let c0, c1, g0, g1;
-          if (ps > 0) { c1 = g1 = outer.max[p] + 2; c0 = outer.max[p] - L; g0 = c0 - clearance; }
-          else if (ps < 0) { c0 = g0 = outer.min[p] - 2; c1 = outer.min[p] + L; g1 = c1 + clearance; }
-          else { c0 = g0 = Math.min(A.cell[0][p], B.cell[0][p]) - 1; c1 = g1 = Math.max(A.cell[1][p], B.cell[1][p]) + 1; }
-          const tongue = spline(q, axis, t, p, sign, c0, c1, w, wt, h, 0.5).intersect(M.clone())
+          const L = Math.max(w / 2 + 2, thick - tgDist);
+          const o0 = [...q]; o0[p] = ps > 0 ? outer.max[p] : outer.min[p];
+          const uDir = [0, 0, 0]; uDir[p] = -ps;              // van de buitenkant naar binnen
+          const nDir = [0, 0, 0]; nDir[axis] = sign;          // naar de buur met de groef
+          const e = 0.5 * Math.tan(tgDraft * Math.PI / 180);   // overlap 0,5 mm onder het naadvlak: breedte/lengte compenseren
+          const tongue = rib(o0.map((v, i) => v - nDir[i] * 0.5), uDir, nDir, -2, L + e, w + 2 * e, h + 0.5, tgDraft).intersect(M.clone())
             .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
-          const groove = spline(q, axis, t, p, sign, g0, g1, w + 2 * clearance, wt + 2 * clearance, h + clearance, 0.01);
+          const groove = rib(o0.map((v, i) => v - nDir[i] * 0.01), uDir, nDir, -2, L + clearance, w + 2 * clearance, h + clearance + 0.01, tgDraft);
           // kruisende tanden in dezelfde buurcel: de latere tand wijkt voor de groef van de eerdere
           let tg = tongue;
           for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
