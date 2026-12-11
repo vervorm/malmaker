@@ -23,7 +23,7 @@ const EX = process.env.EXTRA ? JSON.parse(process.env.EXTRA) : [[], [], []];
 const seams = cfg.map((c, a) => G.seamsForAxis({ ...c, extra: EX[a] }));
 console.log('naden', JSON.stringify(seams));
 t = Date.now();
-const mold = G.buildMold(variant, { wall: 35, floor: 30, closed, lid: 25, rim: 10, lidLayer: false, pourD: 30, clearance: 0.3, seams, keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10, tongue: true, tgWidth: 20, tgHeight: 5, tgDraft: 45, pourMax: !!process.env.PMAX, dovetail: false, chamfer: 10, ...(process.env.POUR ? { pourAt: JSON.parse(process.env.POUR) } : {}) });
+const mold = G.buildMold(variant, { wall: 35, floor: 30, closed, lid: 25, rim: 10, lidLayer: false, pourD: 30, clearance: 0.3, seams, keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10, tongue: true, tgWidth: 20, tgHeight: 5, tgDraft: 45, chamfer: Number(process.env.CH ?? 10), pourMax: !!process.env.PMAX, dovetail: false, chamfer: 10, ...(process.env.POUR ? { pourAt: JSON.parse(process.env.POUR) } : {}) });
 console.log('mal', mold.pieces.length, 'stukken in', mold.ms, 'ms');
 for (const p of G.partsList(mold.pieces)) console.log(' ', p.uid.padEnd(22), 'x' + p.count, p.dims.join('×'), Math.round(p.volume), p.keys ? JSON.stringify(p.keys) : '', p.shape ? '' : '');
 mold.lockLog.slice(0, 8).forEach(l => console.log('  lock:', l));
@@ -31,7 +31,7 @@ if (process.env.CHECK) {
   let clash = 0;
   const mal = mold.pieces.filter(p => p.type === 'mal');
   for (let a = 0; a < mal.length; a++) for (let b = a + 1; b < mal.length; b++) {
-    try { const v = R.measureVolume(mal[a].shape.clone().intersect(mal[b].shape.clone())); if (v > 1) { clash++; console.log('  CLASH', mal[a].name, mal[b].name, v.toFixed(1)); } } catch {}
+    try { const v = R.measureVolume(mal[a].shape.clone().intersect(mal[b].shape.clone())); if (v > 1) { clash++; const bb = G.bounds(mal[a].shape.clone().intersect(mal[b].shape.clone())); console.log('  CLASH', mal[a].name, mal[a].i, mal[a].j, mal[a].layer, mal[b].name, mal[b].i, mal[b].j, mal[b].layer, v.toFixed(1), JSON.stringify(bb).replace(/\.\d+/g, '')); } } catch {}
   }
   for (const p of mal.filter(p => p.layerName === 'deksel')) { const b = G.bounds(p.shape); console.log('  ', p.name, b.min.map(Math.round), b.max.map(Math.round), Math.round(R.measureVolume(p.shape))); }
   console.log('  pour', JSON.stringify(mold.pour), JSON.stringify(mold.pourInfo), 'clash', clash);

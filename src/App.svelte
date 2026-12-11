@@ -5,7 +5,7 @@
   import { Viewer } from './lib/viewer.js';
   import * as G from './lib/geom.js';
   import { exportZip, download } from './lib/export.js';
-  import { castAnalysis, grade, motherMold } from './lib/mother.js';
+  import { castAnalysis, motherMold, DIRS } from './lib/mother.js';
 
   const AX = ['X', 'Y', 'Z'];
   const AXC = ['#e5484d', '#30a46c', '#0090ff'];
@@ -36,9 +36,9 @@
   const MOLD_DEFAULTS = {
     wall: 35, floor: 30, closed: false, lid: 25, rim: 10, pourD: 30, clearance: 0.3,
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
-    tongue: true, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
+    tongue: true, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
-    chamfer: 10, pourAt: null, pourDraft: 5, lidAxis: 'auto', pourMax: false, pourRim: 8, pourClearance: 0.5, stopCollar: 8,
+    chamfer: 0, pourAt: null, pourDraft: 5, lidAxis: 'auto', pourMax: false, pourRim: 8, pourClearance: 0.5, stopCollar: 8,
     motherExport: true, motherSil: 8, motherBase: 3, motherWall: 2.4,
   };
   // ---------- instellingen bewaren (browser) ----------
@@ -151,7 +151,7 @@
 
   onMount(() => {
     viewer = new Viewer(viewEl);
-    viewer.onSelect = (p) => { selected = p ? p.uid : ''; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? (m) => castAnalysis(m).best : null); };
+    viewer.onSelect = (p) => { selected = p ? p.uid : ''; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? undercutOf : null); };
     viewer.onPlane = (pd) => selectPlane(pd ? { key: pd.key, kind: pd.kind, a: pd.kind === 'cut' ? pd.a : pd.axis, k: pd.k, pos: pd.pos } : null, true);
     initOC().then(() => { ocReady = true; busy = ''; }).catch((e) => { busy = ''; error = 'OpenCascade kon niet laden: ' + e.message; });
   });
@@ -410,7 +410,7 @@
         const pc = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
         const k = p.type === 'stop' ? Z.length : p.type === 'slot' ? -1.5 : p.layer;
         return {
-          uid: p.uid, color: palette(p.group),
+          uid: p.uid, color: palette(p.group), pull: p.pull,
           mesh: p.shape.mesh({ tolerance: 0.15, angularTolerance: 0.25 }),
           edges: p.shape.meshEdges({ tolerance: 0.15, angularTolerance: 0.25 }),
           dir: [(pc[0] - c[0]) / half[0], (pc[1] - c[1]) / half[1], k * 0.8],
@@ -429,14 +429,20 @@
         let cast = null;
         if (p.type === 'mal') {
           const r = castAnalysis(item.mesh);
-          // zelfde richting, maar zonder tand/groef: wat komt van de vorm zelf?
-          let vormVol = r.best.vol;
-          if (p.plain !== p.shape) {
-            const r0 = castAnalysis(p.plain.mesh({ tolerance: 0.15, angularTolerance: 0.25 }));
-            vormVol = r0.dirs.find((d) => d.label === r.best.label).vol;
+          const d = r.dirs.find((q) => q.a === p.pull.a && q.s === p.pull.s);
+          const piece0 = res.pieces.find((q) => q.uid === p.uid);
+          let why = '';
+          if (d.vol >= 20) {
+            // waar zit het? bereik langs de losrichting van de blokkerende vlakken
+            const V = item.mesh.vertices, T = item.mesh.triangles; let lo = Infinity, hi = -Infinity;
+            for (let t = 0; t < d.blockTri.length; t++) if (d.blockTri[t]) for (let k = 0; k < 3; k++) { const v = V[T[3 * t + k] * 3 + d.a]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+            why = mold.chamfer > 0 && piece0.plan === 'hoek' && d.maxDepth <= mold.chamfer + 0.5
+              ? `de afschuining van ${mold.chamfer} mm geeft een siliconen lip; zet de afschuining op 0`
+              : `voeg een naad toe rond ${AX[d.a]} = ${Math.round((lo + hi) / 2)} mm`;
           }
-          const lockVol = Math.max(0, r.best.vol - vormVol);
-          cast = { ...grade({ vol: vormVol }), lockText: lockVol > 20 ? `tand/groef ${(lockVol / 1000).toFixed(1)} cm³` : '', dir: r.best.label, side: sideName(res.pieces.find((q) => q.uid === p.uid), r.best, res.outer), all: r.dirs.map((d) => `${d.label}: ${(d.vol / 1000).toFixed(1)} cm³`).join(', ') };
+          cast = d.vol < 20
+            ? { level: 'ok', text: 'gietbaar', dir: d.label, side: sideName(piece0, d, res.outer) }
+            : { level: 'zwaar', text: `niet gietbaar: ondersnijding ${d.vol < 100 ? Math.round(d.vol) + " mm³" : (d.vol / 1000).toFixed(1) + " cm³"}, tot ${d.maxDepth.toFixed(0)} mm diep`, why, dir: d.label, side: sideName(piece0, d, res.outer) };
         }
         return { uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, keys: p.keys, cast, color: palette(res.pieces.find((q) => q.uid === p.uid).group) };
       });
@@ -451,7 +457,7 @@
     if (masterCache?.key === key) return masterCache.rows;
     const rows = [];
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
-      const r = castAnalysis(p.shape.mesh({ tolerance: 0.15, angularTolerance: 0.25 }));
+      const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
       const mm = motherMold(p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, pieceVolume: p.volume, preview: true });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
@@ -514,7 +520,8 @@
   async function exportVariant() {
     if (variant) download(variant.blobSTEP(), `${fileName}-variant.step`);
   }
-  function selectPart(uid) { selected = selected === uid ? '' : uid; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? (m) => castAnalysis(m).best : null); }
+  function undercutOf(m, it) { return castAnalysis(m).dirs.find((q) => q.a === it.pull.a && q.s === it.pull.s); }
+  function selectPart(uid) { selected = selected === uid ? '' : uid; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? undercutOf : null); }
   // open zijde in woorden: buitenkant / holtekant / boven / onder
   function sideName(piece, dir, outer) {
     const b = G.bounds(piece.shape);
@@ -661,6 +668,7 @@
           <p class="muted">De opening loopt recht omhoog door. Zo blijft het gips boven een afronding dik genoeg, en heb je een reservoir voor slib dat je achteraf afsnijdt. 0 = mal stopt gelijk met de vorm.</p>
         {/if}
         <label class="row small">Afschuining buitenhoeken 45° (mm)<input type="number" min="0" step="1" bind:value={mold.chamfer} /></label>
+        {#if mold.chamfer > 0}<p class="warn">Een afschuining maakt de hoekstukken niet gietbaar in een open siliconen mal (siliconen lip boven de schuine kant).</p>{/if}
         <h3>Locks</h3>
         <label class="row"><input type="checkbox" bind:checked={mold.tongue} /> Tand-en-groef op elke naad</label>
         {#if mold.tongue}
@@ -668,19 +676,8 @@
             <label>Breedte tand<input type="number" step="0.5" bind:value={mold.tgWidth} /></label>
             <label>Hoogte tand<input type="number" step="0.5" bind:value={mold.tgHeight} /></label>
             <label>Hoek tandflank (°)<input type="number" min="0" max="45" step="0.5" bind:value={mold.tgDraft} /></label>
-            <label>Afstand tot holte<input type="number" step="0.5" bind:value={mold.tgDist} /></label>
           </div>
-          <p class="muted">Rechte tand met ronde kop, loodrecht op de buitenwand en open aan de buitenkant (lengte = wanddikte − afstand tot holte). Op naden zonder buitenwand komt hij van onderen. Tand op het onderste stuk; rondom wijst de tand tegen de wijzers van de klok in.</p>
-        {:else}
-          <label class="row"><input type="checkbox" bind:checked={mold.keys} /> Ronde puzzelsleutels M/F op elke naad</label>
-          {#if mold.keys}
-            <div class="grid2">
-              <label>Sleutel Ø<input type="number" step="0.5" bind:value={mold.keyD} /></label>
-              <label>Sleutelhoogte<input type="number" step="0.5" bind:value={mold.keyH} /></label>
-              <label>Lossing (°)<input type="number" step="0.5" bind:value={mold.keyDraft} /></label>
-              <label>Min. tot holte<input type="number" step="1" bind:value={mold.keyMinDist} /></label>
-            </div>
-          {/if}
+          <p class="muted">Trapeziumvormige tand die over de hele naad doorloopt, evenwijdig aan de losrichting: van de buitenkant tot aan de holte. Zo komt elk deel recht uit een open siliconen mal. Losrichting: wand- en hoekstukken buitenkant open, vloer onderkant open, deksel bovenkant open.</p>
         {/if}
         <label class="row small">Speling<input type="number" step="0.05" bind:value={mold.clearance} /></label>
         <button class="primary" disabled={!!busy} onclick={generate}>{moldInfo ? 'Maldelen opnieuw genereren' : 'Maldelen genereren'}</button>
@@ -699,16 +696,16 @@
                   <td><button class="eye" class:off={hiddenUids.includes(p.uid)} title="Tonen / verbergen" onclick={(e) => { e.stopPropagation(); toggleUid(p.uid); }}>{hiddenUids.includes(p.uid) ? '◌' : '👁'}</button></td>
                   <td><i style="background:{p.color}"></i></td><td>{p.uid}</td><td>{p.count}</td>
                   <td>{p.dims.join('×')}</td><td>{p.keys ? `${p.keys.m}/${p.keys.f}` : ''}</td>
-                  <td>{#if p.cast}<span class="cast {p.cast.level}" title="vorm: {p.cast.text}{p.cast.lockText ? ', ' + p.cast.lockText : ''}; {p.cast.side} ({p.cast.dir}). Alle richtingen: {p.cast.all}"></span>{/if}</td>
+                  <td>{#if p.cast}<span class="cast {p.cast.level}" title="{p.cast.text}; {p.cast.side} ({p.cast.dir}){p.cast.why ? '. ' + p.cast.why : ''}"></span>{/if}</td>
                 </tr>
               {/each}
             </tbody>
           </table>
           {#if selected && parts.find((q) => q.uid === selected)?.cast}
             {@const sc = parts.find((q) => q.uid === selected).cast}
-            <p class="selinfo" style="--c:{sc.level === 'ok' ? '#30a46c' : sc.level === 'licht' ? '#f5a623' : '#e5484d'}">{selected}: {sc.side} ({sc.dir}), door de vorm: {sc.text}{#if sc.lockText}, plus {sc.lockText} (siliconen buigt){/if}.{#if (sc.level !== 'ok' || sc.lockText) && showUndercut}{" "}Rood = siliconen die bij het lossen moet buigen.{/if}</p>
+            <p class="selinfo" style="--c:{sc.level === 'ok' ? '#30a46c' : sc.level === 'licht' ? '#f5a623' : '#e5484d'}">{selected}: {sc.side} ({sc.dir}), {sc.text}.{#if sc.why}{" "}Oplossing: {sc.why}.{/if}{#if sc.level !== 'ok' && showUndercut}{" "}Rood = waar de siliconen het deel vasthoudt.{/if}</p>
           {/if}
-          <label class="row small"><input type="checkbox" bind:checked={showUndercut} onchange={() => viewer.markUndercuts(selected, showUndercut ? (m) => castAnalysis(m).best : null)} /> Ondersnijdingen rood tonen bij het geselecteerde onderdeel</label>
+          <label class="row small"><input type="checkbox" bind:checked={showUndercut} onchange={() => viewer.markUndercuts(selected, showUndercut ? undercutOf : null)} /> Ondersnijdingen rood tonen bij het geselecteerde onderdeel</label>
           {#if moldInfo.log.length}
             <details><summary>{moldInfo.log.length} naden zonder sleutel</summary>
               <ul>{#each moldInfo.log as l}<li>{l}</li>{/each}</ul>

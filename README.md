@@ -104,3 +104,12 @@ doormidden → stadionvorm).
 
 - Knop **Masters en siliconen mallen bekijken** (onder de stuklijst): alle unieke gipsdelen naast elkaar, per deel van voor naar achter: het gipsdeel zoals het gegoten wordt (open gipsvlak boven), de master (printdeel) op de bodemplaat met het kader, en de siliconen mal die eruit volgt (omgedraaid, holte boven). Met de vinkjes onderaan toon/verberg je gipsdeel, master, kader en siliconen; met het oogje per onderdeel in de stuklijst toon/verberg je een heel onderdeel (ook in de malweergave).
 - De export gebruikt precies wat je hier ziet en voegt per deel ook `-siliconen-ter-controle.stl` toe.
+
+## Gietbaar door constructie (11 dec, vervangt de vorige tand-en-groef)
+
+- Elk gipsdeel heeft een vaste **losrichting** (open gipsvlak): wand- en hoekstukken de buitenkant (hoekstukken de Y-buitenkant), vloerdelen de onderkant, dekselstroken de bovenkant. Overige stukken: de richting met de minste ondersnijding.
+- **Tand-en-groef** = trapeziumprofiel (breedte, hoogte, flankhoek) dat over de hele naad doorloopt, evenwijdig aan de losrichting van de buren, van de buitenkant tot aan de holte. Een groef heeft dus nooit een bodem en een tand stopt nooit onder het open vlak. Kruisen twee tanden in dezelfde cel, dan wijkt de latere voor de groef van de eerdere. Naden waar dit niet kan (open vlak op de naad, buren met een andere losrichting, te smal) krijgen geen tand en staan in het logboek.
+- **Controle**: elk uniek deel wordt in zijn eigen losrichting nagekeken. Groen = gietbaar; rood = niet gietbaar, met hoeveel, hoe diep en een voorstel (bv. een naad rond Y = …). Rood in 3D = waar de siliconen het deel vasthoudt.
+- **Afschuining buitenhoeken** staat nu standaard op 0: een schuine hoek geeft een siliconen lip boven het hoekstuk.
+- Het gietgat in het deksel is recht (geen kegel): een kegel is ofwel niet gietbaar ofwel krijg je de stop er niet in.
+- De masters en siliconen mallen volgen de vaste losrichting.

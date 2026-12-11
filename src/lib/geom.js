@@ -4,6 +4,7 @@ import {
   makeBox, makeCylinder, makeSphere, measureVolume, measureArea,
   measureDistanceBetween, basicFaceExtrusion, draw, Vector, getOC, cast, makeFace, Plane,
 } from 'replicad';
+import { castAnalysis } from './mother.js';
 
 export const AXES = ['x', 'y', 'z'];
 const EPS = 1e-6;
@@ -262,7 +263,8 @@ export function buildMold(vorm, opts) {
     // hoogte van de vorm onder het gietgat (smalle kolom snijden)
     let z0 = bb.max[2];
     try { const col = vorm.clone().intersect(makeBox([pour[0] - 1, pour[1] - 1, bb.min[2] - 1], [pour[0] + 1, pour[1] + 1, bb.max[2] + 1])); z0 = bounds(col).max[2]; } catch {}
-    const tanA = Math.tan((opts.pourDraft ?? 5) * Math.PI / 180);
+    // recht gietgat: een kegel in het deksel is ofwel niet gietbaar (breder boven) ofwel krijg je de stop er niet in (smaller boven)
+    const tanA = 0;
     // grootst mogelijk gietgat: de gietstrook mag niet in twee breken (min. 'pourRim' mm rand)
     const inner = opts.seams[repAx].filter((v) => v > bb.min[repAx] + 0.5 && v < bb.max[repAx] - 0.5);
     const sa = Math.max(omin[repAx], ...inner.filter((v) => v <= pour[repAx]));
@@ -327,15 +329,18 @@ export function buildMold(vorm, opts) {
     }
   }
 
+  // vaste losrichting per deel (open gipsvlak = buitenkant van de mal)
+  const lidK = closed ? Z.length - 2 : -1;
+  for (const P of pieces) P.pull = pullFor(P, X, Y, lidK);
+  for (const P of pieces) if (!P.pull) P.pull = bestPull(P.shape);
+
   // locks
   const lockLog = [...lockLog0];
   const keyOpts = { ...opts, outer: { min: omin, max: omax } };
   // tussen dekselcellen van dezelfde strook geen tand (die worden samengevoegd)
-  if (opts.tongue) addRibs(pieces, X, Y, Z, { min: omin, max: omax }, { ...opts, lidSkip: closed ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
-  if (opts.keys) addKeys(pieces, vorm, X, Y, Z, keyOpts, lockLog);
+  if (opts.tongue) addSplines(pieces, X, Y, Z, M, { ...opts, lidSkip: closed ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
   if (closed) {
     // dekselcellen met dezelfde index langs de herhaalas samenvoegen tot één strook
-    const lidK = Z.length - 2;
     const R = repAx === 0 ? X : Y;
     const strips = [];
     for (let n = 0; n < R.length - 1; n++) {
@@ -348,7 +353,7 @@ export function buildMold(vorm, opts) {
       for (const c of cells.slice(1)) pl = pl.fuse(c.plain || c.shape);
       const a = [omin[0], omin[1], Z[lidK]], b = [omax[0], omax[1], Z[lidK + 1]]; a[repAx] = R[n]; b[repAx] = R[n + 1];
       const km = cells.reduce((t, c) => ({ m: t.m + (c.keys?.m || 0), f: t.f + (c.keys?.f || 0) }), { m: 0, f: 0 });
-      strips.push({ shape: sh, plain: pl, layer: lidK, layerName: 'deksel', i: repAx === 0 ? n : -1, j: repAx === 1 ? n : -1, n, plan: 'strook', cell: [a, b], keys: km });
+      strips.push({ shape: sh, plain: pl, pull: { a: 2, s: 1 }, layer: lidK, layerName: 'deksel', i: repAx === 0 ? n : -1, j: repAx === 1 ? n : -1, n, plan: 'strook', cell: [a, b], keys: km });
       for (const c of cells) pieces.splice(pieces.indexOf(c), 1);
     }
     // losse stukken onder het deksel (vorm met bolle bovenkant): vastmaken aan de strook erboven
@@ -385,6 +390,110 @@ export function buildMold(vorm, opts) {
   classify(all);
   for (const p of all) if (p.fixedCount) p.count = p.fixedCount;
   return { pieces: all, grid: { X, Y, Z }, outer: { min: omin, max: omax }, pour, pourInfo, ms: Date.now() - t0, lockLog };
+}
+
+// ---------- losrichting ----------
+// wand/hoek: buitenkant open (hoek: de Y-buitenkant), vloer: onderkant open, deksel: bovenkant open
+function pullFor(P, X, Y, lidK) {
+  if (P.layer === lidK) return { a: 2, s: 1 };
+  const nx = X.length - 2, ny = Y.length - 2;
+  const endX = P.i === 0 || P.i === nx, endY = P.j === 0 || P.j === ny;
+  if (endY) return { a: 1, s: P.j === 0 ? -1 : 1 };
+  if (endX) return { a: 0, s: P.i === 0 ? -1 : 1 };
+  if (P.layer === 0) return { a: 2, s: -1 };
+  return null;
+}
+function bestPull(shape) {
+  const r = castAnalysis(shape.mesh({ tolerance: 0.2, angularTolerance: 0.3 }));
+  return { a: r.best.a, s: r.best.s };
+}
+
+// ---------- doorlopende tand-en-groef ----------
+// Trapeziumprofiel dat over de hele naad loopt, evenwijdig aan de losrichting van de buren.
+// Zo groeit elk deel enkel naar zijn open gipsvlak toe en komt het recht uit de siliconen.
+function spline(q, n, t, p, nSign, pFrom, pTo, w, wt, h, e) {
+  // profiel in het vlak (t, n), uitgetrokken langs p van pFrom tot pTo
+  const unit = (a) => { const v = [0, 0, 0]; v[a] = 1; return v; };
+  const xDir = unit(t), normal = unit(p);
+  const yDir = [normal[1] * xDir[2] - normal[2] * xDir[1], normal[2] * xDir[0] - normal[0] * xDir[2], normal[0] * xDir[1] - normal[1] * xDir[0]];
+  const f = yDir[n] * nSign; // +1: sketch-y wijst naar de kant van de buur
+  const origin = [...q]; origin[p] = pFrom;
+  const pts = [[-w / 2, -e], [w / 2, -e], [wt / 2, h], [-wt / 2, h]].map(([x, y]) => [x, y * f]);
+  let d = draw(pts[0]); for (const pt of pts.slice(1)) d = d.lineTo(pt);
+  return d.close().sketchOnPlane(new Plane(origin, xDir, normal)).extrude(pTo - pFrom);
+}
+function addSplines(pieces, X, Y, Z, M, opts, log) {
+  const { tgWidth = 20, tgHeight = 5, tgDraft = 45, clearance = 0.3 } = opts;
+  const w = tgWidth, h = tgHeight, wt = Math.max(1, w - 2 * h * Math.tan(tgDraft * Math.PI / 180));
+  const byCell = new Map();
+  for (const p of pieces) { const k = `${p.layer},${p.i},${p.j}`; byCell.set(k, [...(byCell.get(k) || []), p]); }
+  const ops = new Map();
+  const op = (p) => { if (!ops.has(p)) ops.set(p, { fuse: [], cut: [] }); return ops.get(p); };
+  const inner = (P) => P.plan === 'vloer' || P.plan === 'binnen';
+  const splines = [];
+  const cx = (X[0] + X[X.length - 1]) / 2, cy = (Y[0] + Y[Y.length - 1]) / 2;
+  for (const A of pieces) {
+    const nb = [[0, A.i + 1, A.j, A.layer, X[A.i + 1]], [1, A.i, A.j + 1, A.layer, Y[A.j + 1]], [2, A.i, A.j, A.layer + 1, Z[A.layer + 1]]];
+    for (const [axis, i, j, k, pos] of nb) {
+      for (const B of byCell.get(`${k},${i},${j}`) || []) {
+        if (opts.lidSkip && axis === opts.lidSkip.axis && A.layer === opts.lidSkip.k && B.layer === opts.lidSkip.k) continue;
+        const fa = facesOnPlane(A.shape, axis, pos, 1), fb = facesOnPlane(B.shape, axis, pos, -1);
+        if (!fa.length || !fb.length) continue;
+        const o = [0, 1, 2].filter((v) => v !== axis);
+        const rect = (fs) => {
+          const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+          for (const f of fs) { const [mn, mx] = f.boundingBox.bounds; for (const a of o) { lo[a] = Math.min(lo[a], mn[a]); hi[a] = Math.max(hi[a], mx[a]); } }
+          return [lo, hi];
+        };
+        const [la, ha] = rect(fa), [lb, hb] = rect(fb);
+        const lo = [0, 0, 0], hi = [0, 0, 0];
+        for (const a of o) { lo[a] = Math.max(la[a], lb[a]); hi[a] = Math.min(ha[a], hb[a]); }
+        const tag = `naad ${'xyz'[axis]}=${r1(pos)} (${A.name || A.plan}/${B.name || B.plan})`;
+        // open gipsvlak op de naad? dan kan daar niets
+        if ((A.pull.a === axis && A.pull.s > 0) || (B.pull.a === axis && B.pull.s < 0)) { log.push(`${tag}: valt op een open gipsvlak, geen tand`); continue; }
+        const sideA = A.pull.a !== axis, sideB = B.pull.a !== axis;
+        let p;
+        if (sideA && sideB) {
+          if (A.pull.a !== B.pull.a) { log.push(`${tag}: buren hebben een andere losrichting, geen tand`); continue; }
+          p = A.pull.a;
+        } else if (sideA) p = A.pull.a;
+        else if (sideB) p = B.pull.a;
+        else p = (hi[o[0]] - lo[o[0]]) >= (hi[o[1]] - lo[o[1]]) ? o[0] : o[1];
+        const t = o.find((a) => a !== p);
+        if (hi[t] - lo[t] < w + 6) { log.push(`${tag}: te smal voor een tand (${r1(hi[t] - lo[t])} mm)`); continue; }
+        const q = [0, 0, 0]; q[axis] = pos; q[t] = r1((lo[t] + hi[t]) / 2);
+        // M/F: bij lagen krijgt het onderste stuk de tand; vloer/binnen tegen wand: binnenstuk; anders tegen de klok
+        let sign = 1;
+        if (axis !== 2) {
+          if (inner(A) !== inner(B)) { if (inner(B)) sign = -1; }
+          else { const tg = [-(q[1] - cy), q[0] - cx]; if (tg[axis] < -1e-6) sign = -1; }
+        }
+        const [Mp, Fp] = sign > 0 ? [A, B] : [B, A];
+        try {
+          // over de volle celdiepte in de losrichting: de groef heeft nergens een bodem
+          const c0 = Math.min(A.cell[0][p], B.cell[0][p]) - h - 2, c1 = Math.max(A.cell[1][p], B.cell[1][p]) + h + 2;
+          const tongue = spline(q, axis, t, p, sign, c0, c1, w, wt, h, 0.5).intersect(M.clone())
+            .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
+          const groove = spline(q, axis, t, p, sign, c0, c1, w + 2 * clearance, wt + 2 * clearance, h + clearance, 0.01);
+          // kruisende tanden in dezelfde buurcel: de latere tand wijkt voor de groef van de eerdere
+          let tg = tongue;
+          for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
+          splines.push({ Mp, Fp, groove });
+          op(Mp).fuse.push(tg);
+          op(Fp).cut.push(groove);
+        } catch (e) { log.push(`${tag}: tand mislukt (${e.message || e})`); }
+      }
+    }
+  }
+  for (const [p, { fuse, cut }] of ops) {
+    if (!p.plain) p.plain = p.shape;
+    // eerst tanden, dan groeven: een groef mag nooit door een tand weer dichtgaan
+    let s = p.shape;
+    for (const f of fuse) s = s.fuse(f);
+    for (const c of cut) s = s.cut(c);
+    p.shape = s;
+    p.keys = { m: fuse.length, f: cut.length };
+  }
 }
 
 // stroken overspannen de kortste binnenmaat (tenzij lidAxis 'x' of 'y' gekozen is)
@@ -796,6 +905,6 @@ function classify(pieces) {
 
 export function partsList(pieces) {
   const m = new Map();
-  for (const p of pieces) if (!m.has(p.uid)) m.set(p.uid, { uid: p.uid, count: p.count, dims: p.dims, volume: p.volume, shape: p.shape, plain: p.plain || p.shape, type: p.type, keys: p.keys });
+  for (const p of pieces) if (!m.has(p.uid)) m.set(p.uid, { uid: p.uid, count: p.count, dims: p.dims, volume: p.volume, shape: p.shape, plain: p.plain || p.shape, type: p.type, keys: p.keys, pull: p.pull });
   return [...m.values()].sort((a, b) => a.uid.localeCompare(b.uid));
 }

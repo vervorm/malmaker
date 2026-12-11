@@ -1,25 +1,25 @@
 import { zipSync } from 'fflate';
 import { partsList } from './geom.js';
-import { castAnalysis, grade, motherMold } from './mother.js';
+import { castAnalysis, motherMold, DIRS } from './mother.js';
 
 const bytes = async (blob) => new Uint8Array(await blob.arrayBuffer());
 
 export async function exportZip({ pieces, variant, name, params, mother = null }) {
   const files = {};
   const parts = partsList(pieces);
-  const rows = [['onderdeel', 'aantal', 'breedte_mm', 'diepte_mm', 'hoogte_mm', 'volume_cm3', 'sleutels_M', 'groeven_F', 'open_zijde', 'ondersnijding_cm3', 'siliconen_ml']];
+  const rows = [['onderdeel', 'aantal', 'breedte_mm', 'diepte_mm', 'hoogte_mm', 'volume_cm3', 'sleutels_M', 'groeven_F', 'open_zijde', 'siliconen_ml']];
   for (const p of parts) {
     files[`stl/${p.uid}.stl`] = await bytes(p.shape.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
     files[`step/${p.uid}.step`] = await bytes(p.shape.blobSTEP());
-    let extra = ['', '', ''];
+    let extra = ['', ''];
     if (mother && p.type === 'mal') {
       const cached = mother.rows?.find((q) => q.uid === p.uid);
-      const r = cached ? { best: cached.dir } : castAnalysis(p.shape.mesh({ tolerance: 0.15, angularTolerance: 0.25 }));
+      const r = cached ? { best: cached.dir } : { best: { ...DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s), vol: 0 } };
       const mm = cached ? cached.mm : motherMold(p.shape, r.best, { ...mother, pieceVolume: p.volume });
       files[`moedermal/${p.uid}-master-op-bodem.stl`] = await bytes(mm.masterOnPlate.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
       if (mm.silicone) files[`moedermal/${p.uid}-siliconen-ter-controle.stl`] = await bytes(mm.silicone.blobSTL({ binary: true, tolerance: 0.1, angularTolerance: 0.3 }));
       files[`moedermal/${p.uid}-kader.stl`] = await bytes(mm.frame.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
-      extra = [r.best.label, (r.best.vol / 1000).toFixed(1), mm.silMl];
+      extra = [r.best.label, mm.silMl];
     }
     rows.push([p.uid, p.count, ...p.dims, (p.volume / 1000).toFixed(1), p.keys?.m ?? 0, p.keys?.f ?? 0, ...extra]);
   }
