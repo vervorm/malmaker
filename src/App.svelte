@@ -37,7 +37,7 @@
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
     tongue: true, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
-    chamfer: 10, pourAt: null, pourDraft: 5, ledge: 8, lidAxis: 'auto',
+    chamfer: 10, pourAt: null, pourDraft: 5, lidAxis: 'auto', pourMax: false, pourRim: 8, pourClearance: 0.5, stopCollar: 8,
   };
   // ---------- instellingen bewaren (browser) ----------
   const STORE = 'malmaker:v1';
@@ -413,7 +413,7 @@
       viewer.setVormOpacity(showMold ? 0.35 : 1);
       viewer.setPlanes([], null);
       parts = G.partsList(res.pieces).map((p) => ({ uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, keys: p.keys, color: palette(res.pieces.find((q) => q.uid === p.uid).group) }));
-      moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z } };
+      moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z }, pour: res.pourInfo };
       moldStale = false;
     });
   }
@@ -552,11 +552,16 @@
         {#if mold.closed}
           <div class="grid2">
             <label>Dekseldikte<input type="number" bind:value={mold.lid} /></label>
-            <label>Gietgat Ø<input type="number" bind:value={mold.pourD} /></label>
+            <label>Gietgat Ø (boven)<input type="number" bind:value={mold.pourD} disabled={mold.pourMax} /></label>
             <label title="Lossing van de gietkraag: smaller naar onder">Hoek gietkraag (°)<input type="number" min="0" max="20" step="1" bind:value={mold.pourDraft} /></label>
-            <label>Stroken lopen langs<select bind:value={mold.lidAxis}><option value="auto">auto (kortste maat)</option><option value="x">X</option><option value="y">Y</option></select></label>
+            <label title="Speling rondom tussen gietstop en gietgat">Speling stop<input type="number" min="0" step="0.1" bind:value={mold.pourClearance} /></label>
+            <label title="Hoeveel de kraag van de stop rondom over het gat uitsteekt">Kraag stop<input type="number" min="3" step="1" bind:value={mold.stopCollar} /></label>
+            <label title="Minimale rand gips naast het gat in de gietstrook">Min. rand<input type="number" min="2" step="1" bind:value={mold.pourRim} /></label>
+                        <label>Stroken lopen langs<select bind:value={mold.lidAxis}><option value="auto">auto (kortste maat)</option><option value="x">X</option><option value="y">Y</option></select></label>
           </div>
-          <p class="muted">Het deksel ligt bovenop de mal: de wanden stoppen gelijk met de bovenkant van de vorm en het deksel bestaat uit stroken over de volle buitenmaat, vastgezet met tand-en-groef op de wanden. Het gietgat is een conische gietkraag op de vorm (deel van de holte) die je na het gieten afsnijdt. Geen stop of nok nodig.</p>
+          <label class="row small"><input type="checkbox" bind:checked={mold.pourMax} /> Gietgat zo groot mogelijk (gietstrook blijft heel){#if moldInfo?.pour} · Ø{moldInfo.pour.d} mm, max Ø{moldInfo.pour.dMax}{/if}</label>
+          {#if moldInfo?.pour && !mold.pourMax && mold.pourD > moldInfo.pour.dMax}<p class="warn">Ø{mold.pourD} is te groot voor deze gietstrook: max Ø{moldInfo.pour.dMax} mm, anders breekt het deksel in twee.</p>{/if}
+          <p class="muted">Het deksel ligt bovenop de mal: de wanden stoppen gelijk met de bovenkant van de vorm en het deksel bestaat uit stroken over de volle buitenmaat, vastgezet met tand-en-groef op de wanden. Het gietgat is een conische gietkraag op de vorm (deel van de holte) die je na het gieten afsnijdt. De geprinte gietstop past in het gat (zelfde kegel, met speling) en heeft een kraag bovenop.</p>
           <div class="pickbar">
             <span class="muted">Gietgat: {mold.pourAt ? `x ${mold.pourAt[0]}, y ${mold.pourAt[1]}` : ('automatisch (midden van de middelste strook)')}</span>
             <span>

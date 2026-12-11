@@ -39,7 +39,7 @@ doormidden → stadionvorm).
    - Gesloten: het deksel ligt **bovenop** de mal. De wanden stoppen gelijk met de bovenkant van de
      vorm; het deksel is een aparte laag uit **stroken** over de volle buitenmaat, gedeeld op de naden
      van de herhaalas en vastgezet met tand-en-groef op de wanden. Middenstroken zijn herhaalstukken. Het gietgat is een conische
-     **gietkraag** op de vorm (deel van de holte), af te snijden na het gieten: geen stop, nok of sponning.
+     **gietkraag** op de vorm (deel van de holte), af te snijden na het gieten. De **gietstop** (los printdeel) heeft dezelfde kegel door het deksel, rondom 'Speling stop' kleiner, met een kraag bovenop. **Gietgat zo groot mogelijk** kiest de grootste Ø waarbij de gietstrook aan beide kanten nog 'Min. rand' gips houdt; een te grote Ø geeft een waarschuwing.
    - Locks: puzzelsleutels
    (afgeknotte kegel met lossing), M op het ene en F (met speling) op het andere stuk.
    - **Tand-en-groef op elke naad** (standaard): rechte tand met ronde kop en lossing, loodrecht op de

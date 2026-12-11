@@ -248,7 +248,8 @@ export function buildMold(vorm, opts) {
   // gesloten: gietkraag (conisch) van de top van de vorm tot boven de mal = deel van de holte
   const stripAx = closed ? stripAxisFor(bb, opts) : 0; // stroken lopen langs deze as (van wand tot wand)
   const repAx = 1 - stripAx;                             // en worden herhaald langs deze as
-  let pour = null;
+  let pour = null, pourInfo = null, stopPart = null;
+  const lockLog0 = [];
   if (closed) {
     const S = [bb.min[repAx], ...opts.seams[repAx].filter((v) => v > bb.min[repAx] + 0.5 && v < bb.max[repAx] - 0.5), bb.max[repAx]];
     const c = [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2];
@@ -262,9 +263,26 @@ export function buildMold(vorm, opts) {
     let z0 = bb.max[2];
     try { const col = vorm.clone().intersect(makeBox([pour[0] - 1, pour[1] - 1, bb.min[2] - 1], [pour[0] + 1, pour[1] + 1, bb.max[2] + 1])); z0 = bounds(col).max[2]; } catch {}
     const tanA = Math.tan((opts.pourDraft ?? 5) * Math.PI / 180);
-    const rTop = opts.pourD / 2, h = zTop + 1 - (z0 - 2);
+    // grootst mogelijk gietgat: de gietstrook mag niet in twee breken (min. 'pourRim' mm rand)
+    const inner = opts.seams[repAx].filter((v) => v > bb.min[repAx] + 0.5 && v < bb.max[repAx] - 0.5);
+    const sa = Math.max(omin[repAx], ...inner.filter((v) => v <= pour[repAx]));
+    const sb = Math.min(omax[repAx], ...inner.filter((v) => v > pour[repAx]));
+    const rim = Math.max(2, opts.pourRim ?? 8);
+    const dMax = Math.max(6, Math.floor(2 * (Math.min(pour[repAx] - sa, sb - pour[repAx]) - rim)));
+    const d = opts.pourMax ? dMax : opts.pourD;
+    pourInfo = { d, dMax, strip: [sa, sb], axis: repAx };
+    if (d > dMax) lockLog0.push(`let op: gietgat Ø${d} is groter dan Ø${dMax}; de gietstrook breekt in twee`);
+    const rTop = d / 2, h = zTop + 1 - (z0 - 2);
     const rBot = Math.max(3, rTop - h * tanA);
     cavity = cavity.fuse(frustum(rBot, rTop + tanA, h, [pour[0], pour[1], z0 - 2]));
+    // gietstop: zelfde kegel door het deksel, rondom 'speling' kleiner, met kraag bovenop
+    const cl = Math.max(0, opts.pourClearance ?? 0.5);
+    const rAt = (z) => rBot + (z - (z0 - 2)) * tanA;
+    const zb = bb.max[2];
+    const collarR = rTop + Math.max(3, opts.stopCollar ?? 8);
+    const stop = frustum(Math.max(1, rAt(zb) - cl), rAt(zTop) - cl, zTop - zb, [pour[0], pour[1], zb])
+      .fuse(makeCylinder(collarR, 5, [pour[0], pour[1], zTop]));
+    stopPart = { name: 'gietstop', type: 'stop', shape: stop, layer: 99, cell: null };
   }
   let block = makeBox(omin, omax);
   const ch = Math.max(0, opts.chamfer || 0);
@@ -310,7 +328,7 @@ export function buildMold(vorm, opts) {
   }
 
   // locks
-  const lockLog = [];
+  const lockLog = [...lockLog0];
   const keyOpts = { ...opts, outer: { min: omin, max: omax } };
   // tussen dekselcellen van dezelfde strook geen tand (die worden samengevoegd)
   if (opts.tongue) addRibs(pieces, X, Y, Z, { min: omin, max: omax }, { ...opts, lidSkip: closed ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
@@ -355,6 +373,7 @@ export function buildMold(vorm, opts) {
   let dovetails = [];
   if (opts.dovetail) dovetails = addDovetails(pieces, X, Y, Z, { min: omin, max: omax }, opts, lockLog);
   if (dovetails.length) extras.push(...dovetails);
+  if (stopPart) extras.push(stopPart);
 
   for (const p of pieces) {
     if (p.plan !== 'strook') p.name = `${p.layerName}-${p.plan}`;
@@ -363,7 +382,7 @@ export function buildMold(vorm, opts) {
   const all = [...pieces, ...extras.map((e) => ({ ...e, layerName: 'los', plan: e.type, type: e.type || 'stop' }))];
   classify(all);
   for (const p of all) if (p.fixedCount) p.count = p.fixedCount;
-  return { pieces: all, grid: { X, Y, Z }, outer: { min: omin, max: omax }, pour, ms: Date.now() - t0, lockLog };
+  return { pieces: all, grid: { X, Y, Z }, outer: { min: omin, max: omax }, pour, pourInfo, ms: Date.now() - t0, lockLog };
 }
 
 // stroken overspannen de kortste binnenmaat (tenzij lidAxis 'x' of 'y' gekozen is)
