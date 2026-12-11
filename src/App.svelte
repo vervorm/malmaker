@@ -36,7 +36,7 @@
   const MOLD_DEFAULTS = {
     wall: 35, floor: 30, closed: false, lid: 25, rim: 10, pourD: 30, clearance: 0.3,
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
-    tongue: true, tgWidth: 20, tgHeight: 5, tgDraft: 45,
+    tongue: true, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourDraft: 5, lidAxis: 'auto', pourMax: false, pourRim: 8, pourClearance: 0.5, stopCollar: 8,
     motherExport: true, motherSil: 8, motherBase: 3, motherWall: 2.4,
@@ -410,7 +410,7 @@
         const pc = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
         const k = p.type === 'stop' ? Z.length : p.type === 'slot' ? -1.5 : p.layer;
         return {
-          uid: p.uid, color: palette(p.group), pull: p.pull,
+          uid: p.uid, color: palette(p.group), pull: p.pull, plain: p.plain && p.plain !== p.shape ? p.plain : null,
           mesh: p.shape.mesh({ tolerance: 0.15, angularTolerance: 0.25 }),
           edges: p.shape.meshEdges({ tolerance: 0.15, angularTolerance: 0.25 }),
           dir: [(pc[0] - c[0]) / half[0], (pc[1] - c[1]) / half[1], k * 0.8],
@@ -428,13 +428,13 @@
         const item = list.find((q) => q.uid === p.uid);
         let cast = null;
         if (p.type === 'mal') {
-          const r = castAnalysis(item.mesh);
-          const d = r.dirs.find((q) => q.a === p.pull.a && q.s === p.pull.s);
+          const d = undercutOf(item.mesh, item);
+          const r = { dirs: [d] };
           const piece0 = res.pieces.find((q) => q.uid === p.uid);
           let why = '';
           if (d.vol >= 20) {
             // waar zit het? bereik langs de losrichting van de blokkerende vlakken
-            const V = item.mesh.vertices, T = item.mesh.triangles; let lo = Infinity, hi = -Infinity;
+            const V = d.mesh.vertices, T = d.mesh.triangles; let lo = Infinity, hi = -Infinity;
             for (let t = 0; t < d.blockTri.length; t++) if (d.blockTri[t]) for (let k = 0; k < 3; k++) { const v = V[T[3 * t + k] * 3 + d.a]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
             why = mold.chamfer > 0 && piece0.plan === 'hoek' && d.maxDepth <= mold.chamfer + 0.5
               ? `de afschuining van ${mold.chamfer} mm geeft een siliconen lip; zet de afschuining op 0`
@@ -520,7 +520,11 @@
   async function exportVariant() {
     if (variant) download(variant.blobSTEP(), `${fileName}-variant.step`);
   }
-  function undercutOf(m, it) { return castAnalysis(m).dirs.find((q) => q.a === it.pull.a && q.s === it.pull.s); }
+  // ondersnijding door de vorm (zonder tand/groef: die zijn open aan de buitenkant en de siliconen pelt ervan los)
+  function undercutOf(m, it) {
+    const mesh = it.plain ? it.plain.mesh({ tolerance: 0.15, angularTolerance: 0.25 }) : m;
+    return { ...castAnalysis(mesh).dirs.find((q) => q.a === it.pull.a && q.s === it.pull.s), mesh };
+  }
   function selectPart(uid) { selected = selected === uid ? '' : uid; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? undercutOf : null); }
   // open zijde in woorden: buitenkant / holtekant / boven / onder
   function sideName(piece, dir, outer) {
@@ -676,8 +680,9 @@
             <label>Breedte tand<input type="number" step="0.5" bind:value={mold.tgWidth} /></label>
             <label>Hoogte tand<input type="number" step="0.5" bind:value={mold.tgHeight} /></label>
             <label>Hoek tandflank (°)<input type="number" min="0" max="45" step="0.5" bind:value={mold.tgDraft} /></label>
+            <label>Afstand tot holte<input type="number" min="3" step="0.5" bind:value={mold.tgDist} /></label>
           </div>
-          <p class="muted">Trapeziumvormige tand die over de hele naad doorloopt, evenwijdig aan de losrichting: van de buitenkant tot aan de holte. Zo komt elk deel recht uit een open siliconen mal. Losrichting: wand- en hoekstukken buitenkant open, vloer onderkant open, deksel bovenkant open.</p>
+          <p class="muted">Trapeziumvormige tand in de losrichting, open aan de buitenkant (het open gipsvlak) en stoppend op 'afstand tot holte' van de vorm: de tand komt nooit in de holte. Losrichting: wand- en hoekstukken buitenkant open, vloer onderkant open, deksel bovenkant open. De gietbaarheidscheck kijkt naar de vorm; tand en groef pelt de siliconen los.</p>
         {/if}
         <label class="row small">Speling<input type="number" step="0.05" bind:value={mold.clearance} /></label>
         <button class="primary" disabled={!!busy} onclick={generate}>{moldInfo ? 'Maldelen opnieuw genereren' : 'Maldelen genereren'}</button>

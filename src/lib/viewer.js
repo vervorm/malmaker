@@ -112,11 +112,12 @@ export class Viewer {
       if (!uid || p.uid !== uid || !analyze) continue;
       const r = analyze(p.mesh, p);
       if (!r) continue;
+      const mm = r.mesh || p.mesh;
       const idx = [];
-      for (let t = 0; t < r.blockTri.length; t++) if (r.blockTri[t]) idx.push(p.mesh.triangles[3 * t], p.mesh.triangles[3 * t + 1], p.mesh.triangles[3 * t + 2]);
+      for (let t = 0; t < r.blockTri.length; t++) if (r.blockTri[t]) idx.push(mm.triangles[3 * t], mm.triangles[3 * t + 1], mm.triangles[3 * t + 2]);
       if (!idx.length) continue;
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(p.mesh.vertices, 3));
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(mm.vertices, 3));
       geo.setIndex(idx);
       const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xe5484d, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
       g.add(m); g.userData.overlay = m;

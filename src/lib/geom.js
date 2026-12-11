@@ -338,7 +338,7 @@ export function buildMold(vorm, opts) {
   const lockLog = [...lockLog0];
   const keyOpts = { ...opts, outer: { min: omin, max: omax } };
   // tussen dekselcellen van dezelfde strook geen tand (die worden samengevoegd)
-  if (opts.tongue) addSplines(pieces, X, Y, Z, M, { ...opts, lidSkip: closed ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
+  if (opts.tongue) addSplines(pieces, X, Y, Z, M, { ...opts, outer: { min: omin, max: omax }, lidSkip: closed ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
   if (closed) {
     // dekselcellen met dezelfde index langs de herhaalas samenvoegen tot één strook
     const R = repAx === 0 ? X : Y;
@@ -423,7 +423,7 @@ function spline(q, n, t, p, nSign, pFrom, pTo, w, wt, h, e) {
   return d.close().sketchOnPlane(new Plane(origin, xDir, normal)).extrude(pTo - pFrom);
 }
 function addSplines(pieces, X, Y, Z, M, opts, log) {
-  const { tgWidth = 20, tgHeight = 5, tgDraft = 45, clearance = 0.3 } = opts;
+  const { tgWidth = 20, tgHeight = 5, tgDraft = 45, tgDist = 12, clearance = 0.3, wall = 35, floor = 30, lid = 25, outer } = opts;
   const w = tgWidth, h = tgHeight, wt = Math.max(1, w - 2 * h * Math.tan(tgDraft * Math.PI / 180));
   const byCell = new Map();
   for (const p of pieces) { const k = `${p.layer},${p.i},${p.j}`; byCell.set(k, [...(byCell.get(k) || []), p]); }
@@ -452,13 +452,21 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
         // open gipsvlak op de naad? dan kan daar niets
         if ((A.pull.a === axis && A.pull.s > 0) || (B.pull.a === axis && B.pull.s < 0)) { log.push(`${tag}: valt op een open gipsvlak, geen tand`); continue; }
         const sideA = A.pull.a !== axis, sideB = B.pull.a !== axis;
-        let p;
+        let p, ps = 0; // ps: aan welke kant (±) van p ligt het open gipsvlak
         if (sideA && sideB) {
           if (A.pull.a !== B.pull.a) { log.push(`${tag}: buren hebben een andere losrichting, geen tand`); continue; }
-          p = A.pull.a;
-        } else if (sideA) p = A.pull.a;
-        else if (sideB) p = B.pull.a;
-        else p = (hi[o[0]] - lo[o[0]]) >= (hi[o[1]] - lo[o[1]]) ? o[0] : o[1];
+          p = A.pull.a; ps = A.pull.s;
+        } else if (sideA) { p = A.pull.a; ps = A.pull.s; }
+        else if (sideB) { p = B.pull.a; ps = B.pull.s; }
+        else {
+          // beide buren hebben hier hun achterkant: tand vanaf een buitenkant die de naad raakt (eerst staand, dan onder/boven)
+          const cand = [...o.filter((a) => a !== 2), ...o.filter((a) => a === 2)];
+          for (const a of cand) {
+            if (Math.abs(lo[a] - outer.min[a]) < 0.5) { p = a; ps = -1; break; }
+            if (Math.abs(hi[a] - outer.max[a]) < 0.5) { p = a; ps = 1; break; }
+          }
+          if (p === undefined) { log.push(`${tag}: raakt geen buitenkant, geen tand`); continue; }
+        }
         const t = o.find((a) => a !== p);
         if (hi[t] - lo[t] < w + 6) { log.push(`${tag}: te smal voor een tand (${r1(hi[t] - lo[t])} mm)`); continue; }
         const q = [0, 0, 0]; q[axis] = pos; q[t] = r1((lo[t] + hi[t]) / 2);
@@ -471,10 +479,16 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
         const [Mp, Fp] = sign > 0 ? [A, B] : [B, A];
         try {
           // over de volle celdiepte in de losrichting: de groef heeft nergens een bodem
-          const c0 = Math.min(A.cell[0][p], B.cell[0][p]) - h - 2, c1 = Math.max(A.cell[1][p], B.cell[1][p]) + h + 2;
+          // tand en groef open aan het open gipsvlak (buitenkant) en stoppend op 'tgDist' van de holte
+          const thick = p === 2 ? (ps < 0 ? floor : lid) : wall;
+          const L = Math.max(6, thick - tgDist);
+          let c0, c1, g0, g1;
+          if (ps > 0) { c1 = g1 = outer.max[p] + 2; c0 = outer.max[p] - L; g0 = c0 - clearance; }
+          else if (ps < 0) { c0 = g0 = outer.min[p] - 2; c1 = outer.min[p] + L; g1 = c1 + clearance; }
+          else { c0 = g0 = Math.min(A.cell[0][p], B.cell[0][p]) - 1; c1 = g1 = Math.max(A.cell[1][p], B.cell[1][p]) + 1; }
           const tongue = spline(q, axis, t, p, sign, c0, c1, w, wt, h, 0.5).intersect(M.clone())
             .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
-          const groove = spline(q, axis, t, p, sign, c0, c1, w + 2 * clearance, wt + 2 * clearance, h + clearance, 0.01);
+          const groove = spline(q, axis, t, p, sign, g0, g1, w + 2 * clearance, wt + 2 * clearance, h + clearance, 0.01);
           // kruisende tanden in dezelfde buurcel: de latere tand wijkt voor de groef van de eerdere
           let tg = tongue;
           for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
