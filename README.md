@@ -1,0 +1,95 @@
+# Malmaker – modulaire gipsmallen uit een STEP-vorm
+
+Webapp (prototype) die vertrekt van een STEP-bestand van het positief en daaruit
+modulaire gipsmaldelen met locks genereert. Je ziet live hoe de vorm verandert
+als je herhaalstukken toevoegt (kubus → balk in de breedte of hoogte, cilinder
+doormidden → stadionvorm).
+
+## Openen
+
+- **Snel:** dubbelklik `malmaker.html`. Alles zit in dat ene bestand (ook OpenCascade),
+  er is geen server of internet nodig. Het laden duurt een paar seconden.
+- **Ontwikkelen:** `npm install` en daarna `npm run dev` (Node 20+). Open de link die Vite toont.
+  `npm run build:single` maakt een nieuwe `malmaker.html` in `dist-single/`.
+  `npm test` draait de rekenkern zonder browser op de testkubus.
+
+## Werkwijze in de app
+
+1. **Vorm:** kies een STEP-bestand (STL als noodoptie). Bevat het bestand meerdere
+   lichamen, kies er één.
+2. **Snijvlakken en herhaling** per as X / Y / Z:
+   - De app zoekt zelf de *rechte zones*: stukken waar de wand loodrecht op het vlak
+     staat (de doorsnede blijft gelijk). Bij een afgeronde kubus is dat alles tussen de R5-raaklijnen.
+   - Waar geen zone is, stelt hij een vlak door het midden voor en controleert of de wand
+     het vlak loodrecht kruist (bij een cilinder of draaivorm door de as: ja).
+   - Of teken een snijvlak met **3 punten** op de vorm; het vlak wordt rechtgezet naar
+     het dichtstbijzijnde hoofdvlak (nooit schuin). Met de knop **punt** naast een as kies je
+     één punt en komt het snijvlak van die as erdoor.
+   - Bij het kiezen verschijnen blauwe **snappunten** uit de STEP: hoekpunten, middens van randen
+     en middelpunten van bogen. Klik je in de buurt, dan spring je exact op dat punt.
+   - **Zone** = het stuk langs een as waar de doorsnede overal gelijk is (wand recht en loodrecht
+     op het snijvlak). Afrondingen, gebogen vlakken en treden zoals een voetrand begrenzen de zone.
+     Zones smaller dan 3 mm worden niet voorgesteld. In 3D is een zone een gekleurde band.
+   - Per as kun je **meerdere snijvlakken** hebben (tekenen met 3 punten blijft doorgaan tot Klaar, of + punt per as). Elk vlak heeft zijn eigen **+n**: n × raster wordt op dat vlak ingevoegd. ✕ verwijdert een vlak.
+   - Naden: de rechte zone wordt in rasters verdeeld; de rest gaat naar het begin, het einde
+     of beide kanten. Met *naadverschuiving* en *extra naden* kun je dat bijsturen.
+3. **Mal:** wanddikte, vloerdikte, open of gesloten.
+   - Open: de opening loopt als **gietrand** recht omhoog door (standaard 10 mm), zodat het gips
+     boven een afgeronde bovenrand niet tot 0 mm uitloopt.
+   - Gesloten: het deksel bestaat uit **stroken** van wand tot wand (boven de vorm), die op een
+     rechte richel in de twee eindwanden rusten. Middenstroken zijn herhaalstukken (één moedermal);
+     te smalle eindstroken worden met de buur samengevoegd. Het gietgat is een conische
+     **gietkraag** op de vorm (deel van de holte), af te snijden na het gieten: geen stop, nok of sponning.
+   - Locks: puzzelsleutels
+   (afgeknotte kegel met lossing), M op het ene en F (met speling) op het andere stuk.
+   - **Tand-en-groef op elke naad** (standaard): rechte tand met ronde kop en lossing, loodrecht op de
+     buitenwand en open aan de buitenkant, zodat het maldeel in een open siliconen moedermal te gieten is.
+     Lengte = wanddikte − afstand tot holte. Naden zonder buitenwand (vloer) krijgen de tand van onderen.
+     Vervangt de ronde sleutels; die blijven beschikbaar als je tand-en-groef uitzet.
+   - **Afschuining 45°** op de vier staande buitenhoeken (standaard 10 mm).
+   - **Gietgat:** automatisch in het midden maar naast de naden, of zelf aanklikken.
+4. **Stuklijst en export:** unieke maldelen met aantallen; zip met STL + STEP per uniek
+   maldeel, `stuklijst.csv`, de variant als STEP en de gebruikte instellingen.
+
+## Regels die de app toepast
+
+- Holte = vorm; buitenkant = rechthoekig blok met wanddikte rondom en vloerdikte eronder.
+- Het blok wordt gesneden op alle naden (X, Y en Z). Elk vak wordt een maldeel
+  (`hoek`, `wand`, `vloer`, `plaat`), per laag (`onder`, `midden`, `boven`, `deksel`).
+- Tussen lagen zit de tand altijd boven op het onderste stuk. Rondom wijst M tegen de wijzers
+  van de klok in (van boven gezien), zodat gedraaide stukken identiek zijn. Tussen vloer- of
+  dekselplaat en wand krijgt de plaat de tand.
+- Sleutels komen op het punt van de naad dat het verst van de holte ligt (minstens
+  *min. tot holte* + straal), 2 sleutels als de naad langer is dan 70 mm.
+- Unieke stukken: zelfde naam, maten (draaiing rond Z mag), volume, oppervlak en aantal sleutels.
+
+## Aannames en beperkingen (prototype)
+
+- Buitenkant is een blok, geen offset van de vorm.
+- De losrichting per maldeel wordt nog niet gecontroleerd op ondersnijdingen.
+- Het gietgat komt in het midden van het meest centrale dekselvak.
+- Spiegelbeelden kunnen als hetzelfde stuk geteld worden (zelfde maten en volume).
+- Rekenen gebeurt in de browser zelf; een mal van ±80 stukken duurt 10 à 30 s.
+
+## Bestanden
+
+- `src/lib/geom.js` – rekenkern (analyse, verlengen, maldelen, locks, unieke stukken)
+- `src/lib/viewer.js` – 3D-weergave (three.js)
+- `src/App.svelte` – interface
+- `voorbeelden/` – testvormen (afgeronde kubus, cilinder)
+- `scripts/` – testscripts voor Node
+
+## Instellingen bewaren
+
+- Alles wordt automatisch onthouden in de browser. Malinstellingen (wand, vloer, tand, gietgat, …) gelden voor elke vorm; snijvlakken, herhalingen, naden en gietgatpositie worden per vorm bewaard (bestandsnaam + afmetingen). Open je dezelfde STEP opnieuw, dan staan ze terug.
+- **Bewaar…** schrijft alles naar `<naam>.malmaker.json`; **Laad…** leest zo'n bestand terug, of de `instellingen.json` uit een export-zip.
+- **standaard** (bij 3 · Mal) zet de malinstellingen terug; **opnieuw** (bij 2) vergeet de bewaarde snijvlakken voor deze vorm.
+- Het geheugen hoort bij de browser én bij de plek van malmaker.html: verplaats je het bestand, dan begin je leeg (gebruik dan Bewaar/Laad).
+
+## Vlak aanklikken
+
+- **Vlak aanklikken** (bij 2): klik een plat vlak van de vorm dat evenwijdig is aan XY, YZ of XZ. Ligt het vlak binnen de vorm (bv. een trede of kraag), dan wordt het een snijvlak. Is het een buitenvlak, dan snijdt het niets en wordt het een extra malnaad gelijk met de vorm (bv. bovenvlak → deksel apart). Gebogen of schuine vlakken worden geweigerd.
+
+## Snijvlak aanklikken
+
+- Klik een vlak in de 3D-weergave (zolang de maldelen niet getoond worden): het lichtst op, de rest wordt gedimd, en de bijhorende regel in de zijbalk krijgt een kader. Je ziet of het een snijvlak is (met herhaling en zone) of een malnaad uit het raster of uit Extra naden. Nog eens klikken = uit. Omgekeerd: een regel in de zijbalk aanklikken licht het vlak op.

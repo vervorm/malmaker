@@ -1,0 +1,640 @@
+<script>
+  import { onMount, untrack } from 'svelte';
+  import { importSTEP, importSTL, measureVolume } from 'replicad';
+  import { initOC } from './lib/occ.js';
+  import { Viewer } from './lib/viewer.js';
+  import * as G from './lib/geom.js';
+  import { exportZip, download } from './lib/export.js';
+
+  const AX = ['X', 'Y', 'Z'];
+  const AXC = ['#e5484d', '#30a46c', '#0090ff'];
+
+  // OpenCascade-objecten bewust NIET reactief (geen proxy rond WASM-objecten)
+  let solids = [];
+  let base = null;
+  let variant = null;
+  let moldPieces = [];
+  let viewer;
+  let viewEl;
+
+  let ocReady = $state(false);
+  let hasBase = $state(false);
+  let busy = $state('OpenCascade laden…');
+  let error = $state('');
+  let fileName = $state('');
+  let solidList = $state([]);
+  let solidIdx = $state(-1);
+  let suggestions = $state([[], [], []]);
+  let axisInfo = $state([null, null, null]);
+  let axes = $state([0, 1, 2].map(() => newAxis()));
+  let variantInfo = $state(null);
+  let picking = $state(false);
+  let pickPts = $state([]);
+  let pickMsg = $state('');
+
+  const MOLD_DEFAULTS = {
+    wall: 35, floor: 30, closed: false, lid: 25, rim: 10, pourD: 30, clearance: 0.3,
+    keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
+    tongue: true, tgDist: 12, tgWidth: 8, tgHeight: 4, tgDraft: 8,
+    dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
+    chamfer: 10, pourAt: null, pourDraft: 5, ledge: 8, lidAxis: 'auto',
+  };
+  // ---------- instellingen bewaren (browser) ----------
+  const STORE = 'malmaker:v1';
+  const readStore = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
+  const writeStore = (st) => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch {} };
+  const saved0 = readStore();
+  let mold = $state({ ...MOLD_DEFAULTS, ...(saved0.mal || {}), pourAt: null });
+  let shapeKey = '';
+  let restoredMsg = $state('');
+  let selPlane = $state(null); // {key, kind, a, k?, pos}
+  let parts = $state([]);
+  let moldInfo = $state(null);
+  let moldStale = $state(false);
+  let explode = $state(0);
+  let showVorm = $state(true);
+  let showMold = $state(true);
+  let selected = $state('');
+  let showZones = $state(true);
+
+  function keyFor(i) {
+    const b = G.bounds(solids[i]);
+    return `${fileName}|${i}|` + [0, 1, 2].map((a) => Math.round(b.max[a] - b.min[a])).join('x');
+  }
+  // vormspecifiek: snijvlakken, herhalingen, naden en gietgatpositie
+  function shapeSettings() {
+    return { assen: $state.snapshot(axes), gietgat: mold.pourAt ? [...mold.pourAt] : null };
+  }
+  function applyAxes(saved) {
+    axes = [0, 1, 2].map((a) => {
+      const ax = { ...newAxis(), ...(saved[a] || {}) };
+      ax.planes = (ax.planes || []).map((p) => ({ ...newPlane(p.pos), count: p.count || 0 }));
+      ax.planes.forEach((pl) => validate(a, pl));
+      return ax;
+    });
+  }
+  // automatisch bewaren bij elke wijziging
+  $effect(() => {
+    const m = $state.snapshot(mold);
+    untrack(() => { const st = readStore(); delete m.pourAt; st.mal = m; writeStore(st); });
+  });
+  $effect(() => {
+    const ss = { assen: $state.snapshot(axes), gietgat: mold.pourAt ? [...mold.pourAt] : null };
+    untrack(() => {
+      if (!shapeKey) return;
+      const st = readStore(); st.vormen = st.vormen || {};
+      st.vormen[shapeKey] = { ...ss, t: Date.now() };
+      // niet onbeperkt groeien: hou de 40 recentste vormen
+      const keys = Object.keys(st.vormen).sort((a, b) => st.vormen[b].t - st.vormen[a].t);
+      for (const k of keys.slice(40)) delete st.vormen[k];
+      writeStore(st);
+    });
+  });
+  function saveSettingsFile() {
+    const data = { malmaker: 1, bestand: fileName, ...shapeSettings(), mal: $state.snapshot(mold) };
+    download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${fileName || 'mal'}.malmaker.json`);
+  }
+  async function loadSettingsFile(file) {
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (data.mal) mold = { ...MOLD_DEFAULTS, ...data.mal };
+      if (data.gietgat !== undefined) mold.pourAt = data.gietgat;
+      if (data.assen && hasBase) { applyAxes(data.assen); clearMold(); refreshVariant(); }
+      restoredMsg = `Instellingen geladen uit ${file.name}` + (data.bestand && data.bestand !== fileName ? ` (gemaakt voor ${data.bestand})` : '');
+    } catch (e) { error = 'Instellingen laden mislukt: ' + (e.message || e); }
+  }
+  function resetMold() { mold = { ...MOLD_DEFAULTS, pourAt: mold.pourAt }; }
+  function resetAxes() { const st = readStore(); if (st.vormen) delete st.vormen[shapeKey]; writeStore(st); shapeKey = ''; selectSolid(solidIdx); }
+
+  function selectPlane(sp, scroll = false) {
+    selPlane = sp && selPlane?.key === sp.key && scroll ? null : sp;
+    viewer?.highlightPlane(selPlane?.key);
+    if (selPlane && scroll) {
+      setTimeout(() => document.querySelector(selPlane.kind === 'cut' ? '.plane.sel' : `.axis[data-a="${selPlane.a}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30);
+    }
+  }
+  function planeText(sp) {
+    if (!sp) return '';
+    const ax = axes[sp.a];
+    if (sp.kind === 'cut') {
+      const pl = ax.planes[sp.k]; if (!pl) return '';
+      const z = zoneOf(sp.a, pl.pos);
+      return `Snijvlak ${AX[sp.a]} = ${pl.pos} mm` + (pl.count ? `, ${pl.count}× herhaald (+${pl.count * ax.raster} mm)` : ', niet herhaald (enkel naad)') + (z ? `, in rechte zone ${z.zone[0]} … ${z.zone[1]}` : ', buiten een rechte zone') + '.';
+    }
+    const ex = ax.extra.split(/[;, ]+/).map(Number);
+    return `Malnaad ${AX[sp.a]} = ${Math.round(sp.pos * 100) / 100} mm` + (ex.includes(Math.round(sp.pos * 1000) / 1000) ? ' (extra naad).' : ' (uit het raster van ' + ax.raster + ' mm).');
+  }
+
+  function newAxis() {
+    return { choice: -1, zone: null, planes: [], raster: 50, align: 'midden', offset: 0, extra: '' };
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function work(label, fn) {
+    busy = label; error = '';
+    await sleep(40);
+    try { return await fn(); }
+    catch (e) { console.error(e); error = `${label.replace('…', '')} mislukt: ${e?.message || e}`; }
+    finally { busy = ''; }
+  }
+
+  onMount(() => {
+    viewer = new Viewer(viewEl);
+    viewer.onSelect = (p) => { selected = p ? p.uid : ''; viewer.highlight(selected); };
+    viewer.onPlane = (pd) => selectPlane(pd ? { key: pd.key, kind: pd.kind, a: pd.kind === 'cut' ? pd.a : pd.axis, k: pd.k, pos: pd.pos } : null, true);
+    initOC().then(() => { ocReady = true; busy = ''; }).catch((e) => { busy = ''; error = 'OpenCascade kon niet laden: ' + e.message; });
+  });
+
+  // ---------- bestand ----------
+  async function onFile(file) {
+    if (!file) return;
+    await work('STEP-bestand inlezen…', async () => {
+      const ext = file.name.toLowerCase().split('.').pop();
+      const shape = ext === 'stl' ? await importSTL(file) : await importSTEP(file);
+      solids = G.solidsOf(shape);
+      if (!solids.length) throw new Error('geen volumelichaam (solid) gevonden in het bestand');
+      fileName = file.name.replace(/\.[^.]+$/, '');
+      solidList = solids.map((s, i) => {
+        const b = G.bounds(s);
+        const d = [0, 1, 2].map((a) => Math.round((b.max[a] - b.min[a]) * 10) / 10);
+        return { i, label: `#${i + 1}: ${d.join(' × ')} mm`, vol: measureVolume(s) };
+      }).sort((a, b) => b.vol - a.vol);
+      selectSolid(solidList[0].i);
+    });
+  }
+  function onDrop(e) { e.preventDefault(); onFile(e.dataTransfer.files[0]); }
+
+  function selectSolid(i) {
+    solidIdx = i;
+    base = solids[i];
+    hasBase = true;
+    const an = G.analyzeShape(base);
+    const sug = G.suggestPlanes(base, an);
+    suggestions = sug;
+    axisInfo = an.axes.map((a) => ({ min: a.min, max: a.max }));
+    axes = [0, 1, 2].map((a) => {
+      const ax = newAxis();
+      ax.align = a === 2 ? 'begin' : 'midden';
+      // standaard: de breedste rechte zone van minstens 20 mm, met een snijvlak in het midden
+      let best = -1, w = 20;
+      sug[a].forEach((s, i) => { if (s.kind === 'zone' && s.zone[1] - s.zone[0] >= w) { w = s.zone[1] - s.zone[0]; best = i; } });
+      if (best >= 0) { ax.choice = best; ax.zone = [...sug[a][best].zone]; ax.planes = [newPlane(sug[a][best].cut, true, '')]; }
+      return ax;
+    });
+    shapeKey = '';
+    const key = keyFor(i);
+    const prev = readStore().vormen?.[key];
+    mold.pourAt = null; restoredMsg = '';
+    if (prev?.assen) {
+      applyAxes(prev.assen);
+      mold.pourAt = prev.gietgat || null;
+      restoredMsg = 'Snijvlakken en naden van de vorige keer teruggezet.';
+    }
+    shapeKey = key;
+    pickMsg = '';
+    clearMold();
+    viewer.fit(an.bb);
+    refreshVariant();
+  }
+
+  function newPlane(pos, valid = true, note = '') { return { pos, count: 0, valid, note }; }
+  function zoneOf(a, pos) {
+    return suggestions[a].find((z) => z.kind === 'zone' && pos >= z.zone[0] - 1e-6 && pos <= z.zone[1] + 1e-6);
+  }
+  function validate(a, pl) {
+    if (zoneOf(a, pl.pos)) { pl.valid = true; pl.note = ''; return; }
+    const chk = G.checkPlane(base, a, pl.pos);
+    pl.valid = chk.valid; pl.note = chk.valid ? '' : chk.reason;
+  }
+  function onChoice(a, v) {
+    const idx = Number(v), ax = axes[a];
+    if (idx < 0) { ax.choice = -1; ax.zone = null; changed(); return; }
+    const sg = suggestions[a][idx];
+    if (sg.kind === 'zone') {
+      ax.choice = idx; ax.zone = [...sg.zone];
+      if (!ax.planes.some((p) => p.pos >= sg.zone[0] - 1e-6 && p.pos <= sg.zone[1] + 1e-6)) ax.planes = [...ax.planes, newPlane(sg.cut)];
+    } else {
+      // voorgesteld los vlak (bv. door het midden): toevoegen aan de lijst
+      ax.choice = -1;
+      if (!ax.planes.some((p) => Math.abs(p.pos - sg.cut) < 1e-6)) ax.planes = [...ax.planes, newPlane(sg.cut, sg.valid, sg.valid ? '' : sg.label)];
+    }
+    changed();
+  }
+  function onPlanePos(a, pl) { validate(a, pl); changed(); }
+  function removePlane(a, k) { selPlane = null; axes[a].planes = axes[a].planes.filter((_, i) => i !== k); changed(); }
+  function addPlaneAt(a, pos) {
+    const ax = axes[a];
+    if (ax.planes.some((p) => Math.abs(p.pos - pos) < 0.05)) return false;
+    const pl = newPlane(pos); validate(a, pl);
+    ax.planes = [...ax.planes, pl].sort((p, q) => p.pos - q.pos);
+    return true;
+  }
+
+  // ---------- snijvlak tekenen (3 punten of 1 punt per as) ----------
+  let hoverSnap = $state('');
+  function startPick(mode) {
+    if (!base || !variant) return;
+    picking = true; pickPts = []; hoverSnap = '';
+    if (mode.type === 'face') {
+      pickMsg = 'Klik op een vlak van de vorm (plat en evenwijdig aan XY, YZ of XZ). Het snijvlak komt in dat vlak. Klik verder voor meer vlakken, of Klaar.';
+      viewer.showPieces(false);
+      viewer.setSnaps([]);
+      viewer.onPick = (p) => {
+        const r = G.axisFaceAt(variant, p);
+        if (r.error) { pickMsg = r.error === 'gebogen' ? 'Dat vlak is gebogen. Kies een plat vlak.' : r.error === 'schuin' ? 'Dat vlak staat schuin. Snijvlakken zijn altijd evenwijdig aan XY, YZ of XZ.' : 'Geen vlak gevonden op die plek.'; return; }
+        const a = r.axis, posB = toBase(a, r.pos);
+        if (posB <= axisInfo[a].min + 0.5 || posB >= axisInfo[a].max - 0.5) {
+          // buitenvlak: snijdt de vorm niet, maar is wel een geldige malnaad (deling gelijk met de vorm)
+          const v = Math.abs(r.pos - G.bounds(variant).min[a]) < 0.5 ? G.bounds(variant).min[a] : G.bounds(variant).max[a];
+          const val = Math.round(v * 1000) / 1000;
+          const ex = axes[a].extra.split(/[;, ]+/).filter(Boolean);
+          if (!ex.map(Number).includes(val)) axes[a].extra = [...ex, String(val)].join('; ');
+          pickMsg = `Buitenvlak ${AX[a]} = ${val}: snijdt de vorm niet, dus toegevoegd als extra malnaad gelijk met de vorm (zie Extra naden). Klik een volgend vlak, of Klaar.`;
+          clearMold(); changed();
+          return;
+        }
+        applyPlane(a, r.pos, 0);
+        pickMsg += ' Klik een volgend vlak, of Klaar.';
+      };
+      return;
+    }
+    pickMsg = mode.type === '3pt'
+      ? 'Klik 3 punten op de vorm. De blauwe punten komen uit de STEP (hoekpunten, randmiddens, middelpunten van bogen): klik je in de buurt, dan spring je erop.'
+      : `Klik één punt: het snijvlak ${AX[mode.axis]} komt door dat punt.`;
+    viewer.showPieces(false);
+    viewer.setSnaps(G.snapPoints(variant));
+    viewer.onHover = (sp) => { hoverSnap = sp ? `${sp.kind}: ${sp.p.map((v) => +v.toFixed(2)).join(', ')}` : ''; };
+    viewer.onPick = (p, kind) => {
+      pickPts = [...pickPts, p];
+      viewer.setPickPoints(pickPts);
+      if (mode.type === '1pt') { cancelPick(); applyPlane(mode.axis, p[mode.axis], 0); return; }
+      if (pickPts.length < 3) { pickMsg = `Punt ${pickPts.length} (${kind}) gekozen, nog ${3 - pickPts.length}.`; return; }
+      const pl = G.planeFrom3Points(pickPts);
+      pickPts = []; viewer.setPickPoints([]);
+      if (!pl) { pickMsg = 'De 3 punten liggen op één lijn. Probeer opnieuw.'; return; }
+      applyPlane(pl.axis, pl.pos, pl.tilt);
+      // blijf tekenen: volgende 3 punten geven een volgend vlak
+      pickMsg += ' Klik 3 nieuwe punten voor een volgend vlak, of Klaar.';
+      viewer.setSnaps(G.snapPoints(variant));
+    };
+  }
+  function startPourPick() {
+    if (!variant) return;
+    picking = true; hoverSnap = '';
+    pickMsg = 'Klik op de bovenkant van de vorm waar het gietgat moet komen. Middelpunten van bogen en randmiddens zijn snappunten.';
+    viewer.showPieces(false);
+    viewer.setSnaps(G.snapPoints(variant));
+    viewer.onHover = (sp) => { hoverSnap = sp ? `${sp.kind}: ${sp.p.map((v) => +v.toFixed(2)).join(', ')}` : ''; };
+    viewer.onPick = (p) => {
+      cancelPick();
+      mold.pourAt = [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
+      pickMsg = `Gietgat op x = ${mold.pourAt[0]}, y = ${mold.pourAt[1]}. Genereer de maldelen opnieuw.`;
+    };
+  }
+  function cancelPick() {
+    picking = false; viewer.onPick = null; viewer.onHover = null; hoverSnap = '';
+    viewer.setPickPoints([]); viewer.setSnaps([]); viewer.showPieces(showMold);
+  }
+  // punten worden op de getoonde variant gekozen: terugrekenen naar de basisvorm
+  function toBase(a, posV) {
+    const ax = axes[a];
+    let shift = 0;
+    for (const pl of [...ax.planes].sort((p, q) => p.pos - q.pos)) {
+      const L = pl.count * ax.raster;
+      const start = pl.pos + shift;
+      if (posV <= start) break;
+      if (posV < start + L) return pl.pos; // in een tussengevoegd stuk
+      shift += L;
+    }
+    return Math.round((posV - shift) * 1000) / 1000;
+  }
+  // positie van een basis-snijvlak in de getoonde variant
+  function toVariant(a, pos) {
+    const ax = axes[a];
+    return pos + ax.planes.filter((p) => p.pos < pos - 1e-9).reduce((s2, p) => s2 + p.count * ax.raster, 0);
+  }
+  function applyPlane(a, posV, tilt = 0) {
+    const pos = toBase(a, Math.round(posV * 100) / 100);
+    if (pos <= axisInfo[a].min + 0.5 || pos >= axisInfo[a].max - 0.5) {
+      pickMsg = `Dit vlak (${AX[a]} = ${pos}) valt samen met de buitenkant van de vorm en snijdt dus niets. Kies 3 punten die samen een doorsnede vormen, bv. op een rand dwars over de vorm.`;
+      return;
+    }
+    const added = addPlaneAt(a, pos);
+    const zone = zoneOf(a, pos);
+    pickMsg = added
+      ? `Snijvlak ${AX[a]} = ${pos} mm toegevoegd${tilt > 0.5 ? ` (rechtgezet, de punten stonden ${tilt.toFixed(1)}° schuin)` : ''}${zone ? `, in de rechte zone ${zone.zone[0]} … ${zone.zone[1]}` : ''}.`
+      : `Er ligt al een snijvlak op ${AX[a]} = ${pos} mm.`;
+    changed();
+  }
+
+  // ---------- variant ----------
+  let timer;
+  function changed() {
+    clearTimeout(timer);
+    timer = setTimeout(() => refreshVariant(), 120);
+  }
+  function cutsAndSeams() {
+    const cuts = [], seams = [];
+    axes.forEach((ax, a) => {
+      const extra = ax.extra.split(/[;, ]+/).map(Number).filter((v) => ax.extra.trim() && Number.isFinite(v));
+      const planes = ax.planes.map((p) => ({ pos: p.pos, count: p.count }));
+      seams.push(G.seamsForAxis({ zone: ax.zone ? [...ax.zone] : null, raster: ax.raster, align: ax.align, offset: ax.offset, planes, extra }));
+      for (const p of planes) if (p.count > 0) cuts.push({ axis: a, cut: p.pos, count: p.count, raster: ax.raster });
+    });
+    return { cuts, seams };
+  }
+  function refreshVariant(markStale = true) {
+    if (!base) return;
+    try {
+      error = '';
+      const { cuts, seams } = cutsAndSeams();
+      variant = G.makeVariant(base, cuts);
+      const bb = G.bounds(variant);
+      const m = variant.mesh({ tolerance: 0.1, angularTolerance: 0.2 });
+      const e = variant.meshEdges({ tolerance: 0.1, angularTolerance: 0.2 });
+      viewer.setVorm(m, e, { opacity: moldPieces.length && showMold ? 0.35 : 1 });
+      const planes = [];
+      seams.forEach((s, a) => s.forEach((pos) => { if ((pos > bb.min[a] + 0.5 && pos < bb.max[a] - 0.5) || Math.abs(pos - bb.min[a]) < 0.01 || Math.abs(pos - bb.max[a]) < 0.01) planes.push({ axis: a, pos, kind: 'seam', key: `n${a}:${pos}` }); }));
+      axes.forEach((ax, a) => ax.planes.forEach((p, k) => planes.push({ axis: a, pos: toVariant(a, p.pos), kind: 'cut', key: `c${a}:${k}`, a, k })));
+      viewer.setPlanes(moldPieces.length && showMold ? [] : planes, bb);
+      if (selPlane && !planes.some((q) => q.key === selPlane.key)) { selPlane = null; }
+      viewer.highlightPlane(selPlane?.key);
+      const zones = [];
+      axes.forEach((ax, a) => {
+        if (!ax.zone) return;
+        const [z0, z1] = ax.zone;
+        const L = ax.planes.filter((p) => p.pos >= z0 - 1e-6 && p.pos <= z1 + 1e-6).reduce((s2, p) => s2 + p.count * ax.raster, 0);
+        const a0 = toVariant(a, z0);
+        zones.push({ axis: a, a: a0, b: a0 + (z1 - z0) + L });
+      });
+      viewer.setZones(showZones && !(moldPieces.length && showMold) ? zones : [], bb);
+      variantInfo = {
+        dims: [0, 1, 2].map((a) => Math.round((bb.max[a] - bb.min[a]) * 10) / 10),
+        seams: seams.map((s, a) => s.filter((p) => (p > bb.min[a] + 0.5 && p < bb.max[a] - 0.5) || Math.abs(p - bb.min[a]) < 0.01 || Math.abs(p - bb.max[a]) < 0.01)),
+      };
+      if (moldPieces.length && markStale) moldStale = true;
+    } catch (e) {
+      console.error(e); error = 'Verlengen mislukt: ' + (e.message || e);
+    }
+  }
+
+  // ---------- mal ----------
+  function clearMold() {
+    moldPieces = []; parts = []; moldInfo = null; moldStale = false; selected = '';
+    viewer?.setPieces([], null);
+  }
+  const palette = (i) => `hsl(${(i * 47) % 360}, 38%, ${60 + (i % 3) * 7}%)`;
+
+  async function generate() {
+    if (!variant) return;
+    await work('Maldelen en locks genereren…', async () => {
+      const { seams } = cutsAndSeams();
+      const res = G.buildMold(variant, { ...mold, seams });
+      moldPieces = res.pieces;
+      const { X, Y, Z } = res.grid;
+      const c = [(res.outer.min[0] + res.outer.max[0]) / 2, (res.outer.min[1] + res.outer.max[1]) / 2];
+      const half = [(res.outer.max[0] - res.outer.min[0]) / 2, (res.outer.max[1] - res.outer.min[1]) / 2];
+      const list = res.pieces.map((p) => {
+        const b = G.bounds(p.shape);
+        const pc = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
+        const k = p.type === 'stop' ? Z.length : p.type === 'slot' ? -1.5 : p.layer;
+        return {
+          uid: p.uid, color: palette(p.group),
+          mesh: p.shape.mesh({ tolerance: 0.15, angularTolerance: 0.25 }),
+          edges: p.shape.meshEdges({ tolerance: 0.15, angularTolerance: 0.25 }),
+          dir: [(pc[0] - c[0]) / half[0], (pc[1] - c[1]) / half[1], k * 0.8],
+        };
+      });
+      viewer.setPieces(list, c);
+      viewer.fit({ min: res.outer.min, max: res.outer.max });
+      viewer.setExplode(explode);
+      viewer.showPieces(showMold);
+      viewer.setVormOpacity(showMold ? 0.35 : 1);
+      viewer.setPlanes([], null);
+      parts = G.partsList(res.pieces).map((p) => ({ uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, keys: p.keys, color: palette(res.pieces.find((q) => q.uid === p.uid).group) }));
+      moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z } };
+      moldStale = false;
+    });
+  }
+
+  $effect(() => { viewer?.setExplode(explode); });
+  $effect(() => { showZones; showMold; untrack(() => { if (viewer && variant) refreshVariant(false); }); });
+  $effect(() => {
+    if (!viewer) return;
+    viewer.showPieces(showMold);
+    viewer.showVorm(showVorm);
+    viewer.setVormOpacity(moldInfo && showMold ? 0.35 : 1);
+  });
+
+  async function doExport() {
+    await work('Exporteren…', async () => {
+      const { seams } = cutsAndSeams();
+      await exportZip({ pieces: moldPieces, variant, name: fileName || 'mal',
+        params: { bestand: fileName, assen: $state.snapshot(axes), naden: seams, mal: $state.snapshot(mold) } });
+    });
+  }
+  async function exportVariant() {
+    if (variant) download(variant.blobSTEP(), `${fileName}-variant.step`);
+  }
+  function selectPart(uid) { selected = selected === uid ? '' : uid; viewer.highlight(selected); }
+</script>
+
+<div class="app">
+  <aside>
+    <header>
+      <h1>Malmaker</h1>
+      <p>Van STEP-vorm naar modulaire gipsmaldelen</p>
+    </header>
+
+    <section>
+      <h2>1 · Vorm</h2>
+      <label class="drop" ondragover={(e) => e.preventDefault()} ondrop={onDrop}>
+        <input type="file" accept=".step,.stp,.stl" disabled={!ocReady} onchange={(e) => onFile(e.currentTarget.files[0])} />
+        <span>{fileName ? fileName : 'Kies of sleep een STEP-bestand (STL als noodoptie)'}</span>
+      </label>
+      {#if solidList.length > 1}
+        <label class="row">Lichaam
+          <select value={solidIdx} onchange={(e) => selectSolid(Number(e.currentTarget.value))}>
+            {#each solidList as s}<option value={s.i}>{s.label}</option>{/each}
+          </select>
+        </label>
+      {/if}
+      <div class="pickbar">
+        <span class="muted">Instellingen worden automatisch onthouden.</span>
+        <span>
+          <button disabled={!hasBase} onclick={saveSettingsFile} title="Snijvlakken, naden en malinstellingen als .json bewaren">Bewaar…</button>
+          <label class="btnlike" title="Een .malmaker.json of instellingen.json uit een export laden">Laad…<input type="file" accept=".json" hidden onchange={(e) => { loadSettingsFile(e.currentTarget.files[0]); e.currentTarget.value = ''; }} /></label>
+        </span>
+      </div>
+      {#if restoredMsg}<p class="muted">{restoredMsg}</p>{/if}
+      {#if variantInfo}
+        <p class="muted">Variant: {variantInfo.dims.join(' × ')} mm</p>
+      {/if}
+    </section>
+
+    {#if hasBase}
+      <section>
+        <h2 class="hrow">2 · Snijvlakken en herhaling <button class="ghost small" onclick={resetAxes} title="Opgeslagen snijvlakken voor deze vorm vergeten en opnieuw voorstellen">opnieuw</button></h2>
+        <div class="pickbar">
+          {#if !picking}
+            <button onclick={() => startPick({ type: '3pt' })}>Snijvlakken tekenen met 3 punten</button>
+            <button onclick={() => startPick({ type: 'face' })} title="Klik een plat vlak van de vorm aan">Vlak aanklikken</button>
+          {:else}
+            <span class="pickmsg">{pickMsg}{#if hoverSnap}<br /><b>{hoverSnap}</b>{/if}</span><button class="ghost" onclick={cancelPick}>Klaar</button>
+          {/if}
+        </div>
+        {#if pickMsg && !picking}<p class="muted">{pickMsg}</p>{/if}
+        {#if selPlane && planeText(selPlane)}<p class="selinfo" style="--c:{AXC[selPlane.a]}">{planeText(selPlane)} <button class="ghost x" onclick={() => selectPlane(null)}>✕</button></p>{:else if !picking}<p class="muted small">Tip: klik een vlak in de 3D-weergave om te zien welk snijvlak of welke naad het is.</p>{/if}
+        <details class="help"><summary>Wat is een zone?</summary>
+          Een rechte zone is het stuk langs een as waar de doorsnede van de vorm overal gelijk is:
+          de wand loopt er recht door, loodrecht op het snijvlak. Alleen daar kun je een recht stuk
+          tussenvoegen en herhaalstukken zetten zonder knik. Afrondingen, schuine of gebogen vlakken
+          en treden (zoals een voetrand) begrenzen de zone. In de 3D-weergave is de zone een gekleurde band.
+          Buiten een zone kan een snijvlak ook, als de wand het vlak loodrecht kruist (bv. door de as van een cilinder).
+        </details>
+
+        {#each axes as ax, a}
+          <div class="axis" data-a={a} style="--c:{AXC[a]}">
+            <div class="axhead">
+              <b>{AX[a]}</b>
+              <select value={ax.choice} onchange={(e) => onChoice(a, e.currentTarget.value)}>
+                <option value={-1}>{ax.zone ? 'geen rechte zone' : 'zone of vlak kiezen…'}</option>
+                {#each suggestions[a] as s, i}<option value={i}>{s.kind === 'zone' ? s.label : '+ ' + s.label}</option>{/each}
+              </select>
+              <button class="ptbtn" title="Snijvlak toevoegen door een punt van de vorm" disabled={picking} onclick={() => startPick({ type: '1pt', axis: a })}>+ punt</button>
+            </div>
+            {#each ax.planes as pl, k}
+              <div class="plane" class:sel={selPlane?.key === `c${a}:${k}`} onpointerdown={() => selectPlane({ key: `c${a}:${k}`, kind: 'cut', a, k })}>
+                <span>vlak</span>
+                <input type="number" step="0.5" bind:value={pl.pos} onchange={() => onPlanePos(a, pl)} />
+                <span class="stepper">
+                  <button onclick={() => { pl.count = Math.max(0, pl.count - 1); changed(); }}>−</button>
+                  <b title="herhalingen">+{pl.count}</b>
+                  <button onclick={() => { pl.count += 1; changed(); }}>+</button>
+                </span>
+                <button class="ghost x" title="Vlak verwijderen" onclick={() => removePlane(a, k)}>✕</button>
+              </div>
+              {#if !pl.valid}<p class="warn">Vlak {pl.pos}: {pl.note}. Een ingevoegd stuk sluit hier niet zonder knik aan.</p>{/if}
+            {/each}
+            {#if ax.zone || ax.planes.length}
+              <div class="grid2">
+                <label>Raster (mm)<input type="number" min="5" step="5" bind:value={ax.raster} onchange={changed} /></label>
+                {#if ax.zone}
+                  <label>Rest naar
+                    <select bind:value={ax.align} onchange={changed}>
+                      <option value="begin">einde (+)</option><option value="midden">beide kanten</option><option value="einde">begin (−)</option>
+                    </select>
+                  </label>
+                  <label>Naadverschuiving<input type="number" step="0.5" bind:value={ax.offset} onchange={changed} /></label>
+                {/if}
+                <label>Extra naden<input type="text" placeholder="bv. -2; 40" bind:value={ax.extra} onchange={changed} /></label>
+              </div>
+              <p class="muted">{ax.zone ? `Zone ${ax.zone[0]} … ${ax.zone[1]} · ` : ''}naden: {variantInfo?.seams[a].join(', ') || '–'}</p>
+            {:else}
+              <label class="row small">Extra naden<input type="text" placeholder="bv. 0" bind:value={ax.extra} onchange={changed} /></label>
+            {/if}
+          </div>
+        {/each}
+        <button class="ghost" onclick={exportVariant}>Variant als STEP</button>
+      </section>
+
+      <section>
+        <h2 class="hrow">3 · Mal <button class="ghost small" onclick={resetMold} title="Alle malinstellingen terug naar de standaardwaarden">standaard</button></h2>
+        <div class="grid2">
+          <label>Wanddikte<input type="number" bind:value={mold.wall} /></label>
+          <label>Vloerdikte<input type="number" bind:value={mold.floor} /></label>
+        </div>
+        <div class="seg">
+          <label><input type="radio" bind:group={mold.closed} value={false} /> open bovenkant</label>
+          <label><input type="radio" bind:group={mold.closed} value={true} /> gesloten + gietgat</label>
+        </div>
+        {#if mold.closed}
+          <div class="grid2">
+            <label>Dekseldikte<input type="number" bind:value={mold.lid} /></label>
+            <label>Gietgat Ø<input type="number" bind:value={mold.pourD} /></label>
+            <label title="Lossing van de gietkraag: smaller naar onder">Hoek gietkraag (°)<input type="number" min="0" max="20" step="1" bind:value={mold.pourDraft} /></label>
+            <label title="Breedte van de richel in de eindwanden waarop de stroken rusten">Richel deksel<input type="number" min="0" step="1" bind:value={mold.ledge} /></label>
+            <label>Stroken lopen langs<select bind:value={mold.lidAxis}><option value="auto">auto (kortste maat)</option><option value="x">X</option><option value="y">Y</option></select></label>
+          </div>
+          <p class="muted">Het deksel bestaat uit gelijke stroken van wand tot wand, die op een rechte richel in de eindwanden rusten. Het gietgat is een conische gietkraag op de vorm (deel van de holte) die je na het gieten afsnijdt. Geen stop of nok nodig.</p>
+          <div class="pickbar">
+            <span class="muted">Gietgat: {mold.pourAt ? `x ${mold.pourAt[0]}, y ${mold.pourAt[1]}` : ('automatisch (midden van de middelste strook)')}</span>
+            <span>
+              <button disabled={picking} onclick={startPourPick}>Kiezen</button>
+              {#if mold.pourAt}<button class="ghost" onclick={() => (mold.pourAt = null)}>Auto</button>{/if}
+            </span>
+          </div>
+          {#if picking && pickMsg.startsWith('Klik op de bovenkant')}<p class="pickmsg">{pickMsg}{#if hoverSnap}<br /><b>{hoverSnap}</b>{/if} <button class="ghost" onclick={cancelPick}>Stop</button></p>{/if}
+        {:else}
+          <label class="row small">Gietrand boven de vorm (mm)<input type="number" min="0" step="1" bind:value={mold.rim} /></label>
+          <p class="muted">De opening loopt recht omhoog door. Zo blijft het gips boven een afronding dik genoeg, en heb je een reservoir voor slib dat je achteraf afsnijdt. 0 = mal stopt gelijk met de vorm.</p>
+        {/if}
+        <label class="row small">Afschuining buitenhoeken 45° (mm)<input type="number" min="0" step="1" bind:value={mold.chamfer} /></label>
+        <h3>Locks</h3>
+        <label class="row"><input type="checkbox" bind:checked={mold.tongue} /> Tand-en-groef op elke naad</label>
+        {#if mold.tongue}
+          <div class="grid2">
+            <label>Breedte tand<input type="number" step="0.5" bind:value={mold.tgWidth} /></label>
+            <label>Hoogte tand<input type="number" step="0.5" bind:value={mold.tgHeight} /></label>
+            <label>Hoek tandflank (°)<input type="number" min="0" max="45" step="0.5" bind:value={mold.tgDraft} /></label>
+            <label>Afstand tot holte<input type="number" step="0.5" bind:value={mold.tgDist} /></label>
+          </div>
+          <p class="muted">Rechte tand met ronde kop, loodrecht op de buitenwand en open aan de buitenkant (lengte = wanddikte − afstand tot holte). Op naden zonder buitenwand komt hij van onderen. Tand op het onderste stuk; rondom wijst de tand tegen de wijzers van de klok in.</p>
+        {:else}
+          <label class="row"><input type="checkbox" bind:checked={mold.keys} /> Ronde puzzelsleutels M/F op elke naad</label>
+          {#if mold.keys}
+            <div class="grid2">
+              <label>Sleutel Ø<input type="number" step="0.5" bind:value={mold.keyD} /></label>
+              <label>Sleutelhoogte<input type="number" step="0.5" bind:value={mold.keyH} /></label>
+              <label>Lossing (°)<input type="number" step="0.5" bind:value={mold.keyDraft} /></label>
+              <label>Min. tot holte<input type="number" step="1" bind:value={mold.keyMinDist} /></label>
+            </div>
+          {/if}
+        {/if}
+        <label class="row small">Speling<input type="number" step="0.05" bind:value={mold.clearance} /></label>
+        <button class="primary" disabled={!!busy} onclick={generate}>{moldInfo ? 'Maldelen opnieuw genereren' : 'Maldelen genereren'}</button>
+        {#if moldStale}<p class="warn">De variant is gewijzigd; genereer de maldelen opnieuw.</p>{/if}
+      </section>
+
+      {#if moldInfo}
+        <section>
+          <h2>4 · Stuklijst</h2>
+          <p class="muted">{moldInfo.total} maldelen, {moldInfo.unique} unieke ({(moldInfo.ms / 1000).toFixed(1)} s). Klik om te markeren.</p>
+          <table>
+            <thead><tr><th></th><th>Onderdeel</th><th>×</th><th>Maat (mm)</th><th>M/F</th></tr></thead>
+            <tbody>
+              {#each parts as p}
+                <tr class:sel={selected === p.uid} onclick={() => selectPart(p.uid)}>
+                  <td><i style="background:{p.color}"></i></td><td>{p.uid}</td><td>{p.count}</td>
+                  <td>{p.dims.join('×')}</td><td>{p.keys ? `${p.keys.m}/${p.keys.f}` : ''}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          {#if moldInfo.log.length}
+            <details><summary>{moldInfo.log.length} naden zonder sleutel</summary>
+              <ul>{#each moldInfo.log as l}<li>{l}</li>{/each}</ul>
+            </details>
+          {/if}
+          <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
+        </section>
+      {/if}
+    {/if}
+    {#if error}<p class="err">{error}</p>{/if}
+  </aside>
+
+  <main>
+    <div class="view" bind:this={viewEl}></div>
+    <div class="toolbar">
+      <label><input type="checkbox" bind:checked={showVorm} /> vorm</label>
+      <label><input type="checkbox" bind:checked={showZones} /> zones</label>
+      {#if moldInfo}
+        <label><input type="checkbox" bind:checked={showMold} /> maldelen</label>
+        <label class="slider">uiteen <input type="range" min="0" max="80" bind:value={explode} /></label>
+      {/if}
+      {#if selected}<span class="tag">{selected}</span>{/if}
+    </div>
+    {#if busy}<div class="busy"><div class="spinner"></div>{busy}</div>{/if}
+  </main>
+</div>

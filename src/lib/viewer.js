@@ -1,0 +1,254 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+
+export function meshToGeometry(m) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(m.vertices, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(m.normals, 3));
+  g.setIndex(m.triangles);
+  return g;
+}
+export function edgesToGeometry(e) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(e.lines, 3));
+  return g;
+}
+
+const AXIS_COLORS = [0xe5484d, 0x30a46c, 0x0090ff];
+
+export class Viewer {
+  constructor(el) {
+    this.el = el;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xf4f3ef);
+    this.camera = new THREE.PerspectiveCamera(40, 1, 1, 20000);
+    this.camera.up.set(0, 0, 1);
+    this.camera.position.set(300, -400, 300);
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(window.devicePixelRatio);
+    el.appendChild(this.renderer.domElement);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8778, 1.6));
+    const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(1, -1.5, 2); this.scene.add(d);
+    this.grid = new THREE.GridHelper(1000, 20, 0xc9c6bb, 0xdedbd2);
+    this.grid.rotation.x = Math.PI / 2; this.scene.add(this.grid);
+    this.vormGroup = new THREE.Group(); this.scene.add(this.vormGroup);
+    this.pieceGroup = new THREE.Group(); this.scene.add(this.pieceGroup);
+    this.planeGroup = new THREE.Group(); this.scene.add(this.planeGroup);
+    this.pickGroup = new THREE.Group(); this.scene.add(this.pickGroup);
+    this.zoneGroup = new THREE.Group(); this.scene.add(this.zoneGroup);
+    this.snapGroup = new THREE.Group(); this.scene.add(this.snapGroup);
+    this.snaps = [];
+    this.onHover = null;
+    this.raycaster = new THREE.Raycaster();
+    this.pieces = [];
+    this.onPick = null; this.onSelect = null;
+    this._down = null;
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', (e) => { this._down = [e.clientX, e.clientY]; });
+    dom.addEventListener('pointermove', (e) => this._move(e));
+    dom.addEventListener('pointerup', (e) => {
+      if (!this._down || Math.hypot(e.clientX - this._down[0], e.clientY - this._down[1]) > 4) return;
+      this._click(e);
+    });
+    new ResizeObserver(() => this.resize()).observe(el);
+    this.resize();
+    const loop = () => { this.controls.update(); this.renderer.render(this.scene, this.camera); requestAnimationFrame(loop); };
+    loop();
+  }
+  resize() {
+    const w = this.el.clientWidth, h = this.el.clientHeight;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+  }
+  _clear(group) {
+    for (const c of [...group.children]) { group.remove(c); c.traverse((o) => { o.geometry?.dispose(); }); }
+  }
+  setVorm(mesh, edges, { opacity = 1 } = {}) {
+    this._clear(this.vormGroup);
+    if (!mesh) return;
+    const mat = new THREE.MeshStandardMaterial({ color: 0xc8b89a, roughness: 0.7, transparent: opacity < 1, opacity, side: THREE.DoubleSide, depthWrite: opacity >= 1, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+    const m = new THREE.Mesh(meshToGeometry(mesh), mat); m.userData.vorm = true;
+    this.vormGroup.add(m);
+    if (edges) this.vormGroup.add(new THREE.LineSegments(edgesToGeometry(edges), new THREE.LineBasicMaterial({ color: 0x5b5446 })));
+  }
+  setVormOpacity(o) {
+    this.vormGroup.children.forEach((c) => { if (c.isMesh) { c.material.opacity = o; c.material.transparent = o < 1; c.material.depthWrite = o >= 1; } });
+  }
+  showVorm(v) { this.vormGroup.visible = v; }
+  setPieces(list, center) {
+    this._clear(this.pieceGroup);
+    this.pieces = [];
+    this.center = center;
+    for (const p of list) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.85, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1 });
+      const mesh = new THREE.Mesh(meshToGeometry(p.mesh), mat); mesh.userData.piece = p;
+      g.add(mesh);
+      g.add(new THREE.LineSegments(edgesToGeometry(p.edges), new THREE.LineBasicMaterial({ color: 0x3d3a33, transparent: true, opacity: 0.55 })));
+      g.userData = { dir: p.dir, base: p.color, mesh };
+      this.pieceGroup.add(g);
+      this.pieces.push(g);
+    }
+  }
+  showPieces(v) { this.pieceGroup.visible = v; }
+  setExplode(f) {
+    for (const g of this.pieces) { const d = g.userData.dir; g.position.set(d[0] * f, d[1] * f, d[2] * f); }
+  }
+  highlight(uid) {
+    for (const g of this.pieces) {
+      const p = g.userData.mesh.userData.piece;
+      g.userData.mesh.material.color.set(uid && p.uid === uid ? 0xffb224 : g.userData.base);
+      g.userData.mesh.material.opacity = uid && p.uid !== uid ? 0.35 : 1;
+      g.userData.mesh.material.transparent = !!uid && p.uid !== uid;
+    }
+  }
+  setPlanes(planes, bb) {
+    this._clear(this.planeGroup);
+    if (!bb) return;
+    const pad = 20;
+    this.planeMeshes = [];
+    for (const pd of planes) {
+      const { axis, pos, kind } = pd;
+      const o = [0, 1, 2].filter((a) => a !== axis);
+      const size = o.map((a) => bb.max[a] - bb.min[a] + 2 * pad);
+      const geo = new THREE.PlaneGeometry(size[0], size[1]);
+      const mat = new THREE.MeshBasicMaterial({ color: AXIS_COLORS[axis], transparent: true, opacity: kind === 'cut' ? 0.28 : 0.12, side: THREE.DoubleSide, depthWrite: false });
+      const m = new THREE.Mesh(geo, mat);
+      if (axis === 0) m.rotation.set(0, Math.PI / 2, 0);
+      if (axis === 1) m.rotation.set(Math.PI / 2, 0, 0);
+      const c = o.map((a) => (bb.min[a] + bb.max[a]) / 2);
+      const p = [0, 0, 0]; p[axis] = pos; p[o[0]] = c[0]; p[o[1]] = c[1];
+      m.position.set(...p);
+      // vlak heeft lokale x,y; bij rotatie blijven breedte/hoogte goed voor x->(z,y)? corrigeer:
+      if (axis === 0) { m.geometry.dispose(); m.geometry = new THREE.PlaneGeometry(size[1], size[0]); }
+      m.userData = { plane: pd, base: kind === 'cut' ? 0.28 : 0.12 };
+      this.planeMeshes.push(m);
+      this.planeGroup.add(m);
+      const edge = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: AXIS_COLORS[axis], transparent: true, opacity: kind === 'cut' ? 0.9 : 0.4 }));
+      edge.position.copy(m.position); edge.rotation.copy(m.rotation);
+      m.userData.edge = edge;
+      this.planeGroup.add(edge);
+    }
+  }
+  // gekozen vlak duidelijk tonen, de rest dimmen
+  highlightPlane(key) {
+    for (const m of this.planeMeshes || []) {
+      const on = key && m.userData.plane.key === key;
+      m.material.opacity = key ? (on ? 0.55 : m.userData.base * 0.5) : m.userData.base;
+      m.userData.edge.material.opacity = key ? (on ? 1 : 0.2) : (m.userData.plane.kind === 'cut' ? 0.9 : 0.4);
+      m.userData.edge.material.linewidth = on ? 2 : 1;
+    }
+  }
+  setPickPoints(pts) {
+    this._clear(this.pickGroup);
+    for (const p of pts) {
+      const s = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff2d78 }));
+      s.position.set(...p); this.pickGroup.add(s);
+    }
+  }
+  fit(bb) {
+    const c = new THREE.Vector3((bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2);
+    const size = Math.max(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
+    this.controls.target.copy(c);
+    this.camera.position.copy(c.clone().add(new THREE.Vector3(1.1, -1.6, 1.1).multiplyScalar(size * 1.25)));
+    this.grid.position.set(c.x, c.y, bb.min[2] - 0.01);
+  }
+  // ---- snappunten ----
+  setSnaps(snaps) {
+    this._clear(this.snapGroup);
+    this.snaps = snaps || [];
+    if (!this.snaps.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.snaps.flatMap((s) => s.p), 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x1d4ed8, size: 7, sizeAttenuation: false }));
+    pts.renderOrder = 10;
+    this.snapGroup.add(pts);
+    this.snapMarker = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff2d78, depthTest: false }));
+    this.snapMarker.renderOrder = 11; this.snapMarker.visible = false;
+    this.snapGroup.add(this.snapMarker);
+  }
+  _ndc(e) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { ndc: new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), r };
+  }
+  _nearestSnap(e, maxPx = 14) {
+    const { r } = this._ndc(e);
+    let best = null, bd = maxPx;
+    const v = new THREE.Vector3();
+    for (const s of this.snaps) {
+      v.set(...s.p).project(this.camera);
+      if (v.z > 1) continue;
+      const x0 = (v.x + 1) / 2 * r.width + r.left, y0 = (1 - v.y) / 2 * r.height + r.top;
+      if (Math.hypot(x0 - e.clientX, y0 - e.clientY) >= bd) continue;
+      if (this._occluded(s.p)) continue;
+      const x = (v.x + 1) / 2 * r.width + r.left, y = (1 - v.y) / 2 * r.height + r.top;
+      const d = Math.hypot(x - e.clientX, y - e.clientY);
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+  _occluded(p) {
+    const target = new THREE.Vector3(...p);
+    const dir = target.clone().sub(this.camera.position);
+    const dist = dir.length();
+    this.raycaster.set(this.camera.position, dir.normalize());
+    const hit = this.raycaster.intersectObjects(this.vormGroup.children.filter((c) => c.isMesh), false)[0];
+    return hit && hit.distance < dist - 0.3;
+  }
+  _surfaceHit(e) {
+    const { ndc } = this._ndc(e);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = this.raycaster.intersectObjects(this.vormGroup.children.filter((c) => c.isMesh), false)[0];
+    return hit ? hit.point.toArray().map((v) => Math.round(v * 10) / 10) : null;
+  }
+  _move(e) {
+    if (!this.onPick || !this.snapMarker) return;
+    const s = this._nearestSnap(e);
+    const scale = this.camera.position.distanceTo(this.controls.target) / 250;
+    this.snapMarker.scale.setScalar(Math.max(0.8, scale * 2));
+    if (s) { this.snapMarker.position.set(...s.p); this.snapMarker.visible = true; }
+    else this.snapMarker.visible = false;
+    this.onHover?.(s);
+  }
+  // ---- zones ----
+  setZones(zones, bb) {
+    this._clear(this.zoneGroup);
+    if (!bb) return;
+    for (const { axis, a, b } of zones) {
+      const lo = bb.min.map((v) => v - 6), hi = bb.max.map((v) => v + 6);
+      lo[axis] = a; hi[axis] = Math.max(b, a + 0.4);
+      const size = hi.map((v, i) => v - lo[i]);
+      const geo = new THREE.BoxGeometry(...size);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: AXIS_COLORS[axis], transparent: true, opacity: 0.1, depthWrite: false }));
+      m.position.set(...lo.map((v, i) => v + size[i] / 2));
+      this.zoneGroup.add(m);
+      const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: AXIS_COLORS[axis], transparent: true, opacity: 0.6 }));
+      ed.position.copy(m.position);
+      this.zoneGroup.add(ed);
+    }
+  }
+  _click(e) {
+    const { ndc } = this._ndc(e);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    if (this.onPick) {
+      const s = this._nearestSnap(e);
+      if (s) { this.onPick(s.p, s.kind); return; }
+      const p = this._surfaceHit(e);
+      if (p) this.onPick(p, 'oppervlak');
+      return;
+    }
+    if (this.onSelect && this.pieceGroup.visible && this.pieces.length) {
+      const hit = this.raycaster.intersectObjects(this.pieces.map((g) => g.userData.mesh), false)[0];
+      this.onSelect(hit ? hit.object.userData.piece : null);
+      if (hit) return;
+    }
+    if (this.onPlane && this.planeGroup.visible) {
+      const hits = this.raycaster.intersectObjects(this.planeMeshes || [], false);
+      // snijvlakken gaan voor naden; anders het dichtstbijzijnde
+      const h = hits.find((x) => x.object.userData.plane.kind === 'cut') || hits[0];
+      this.onPlane(h ? h.object.userData.plane : null);
+    }
+  }
+}

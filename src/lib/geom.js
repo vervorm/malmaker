@@ -1,0 +1,783 @@
+// Kern van de malmaker: vorm analyseren, verlengen, maldelen en locks genereren.
+// Draait zowel in de browser als in Node (tests). Vereist dat setOC() al gebeurd is.
+import {
+  makeBox, makeCylinder, makeSphere, measureVolume, measureArea,
+  measureDistanceBetween, basicFaceExtrusion, draw, Vector, getOC, cast, makeFace, Plane,
+} from 'replicad';
+
+export const AXES = ['x', 'y', 'z'];
+const EPS = 1e-6;
+
+// ---------- hulpfuncties ----------
+export function bounds(shape) {
+  const [[x0, y0, z0], [x1, y1, z1]] = shape.boundingBox.bounds;
+  return { min: [x0, y0, z0], max: [x1, y1, z1] };
+}
+const r1 = (v) => Math.round(v * 10) / 10;
+function boxAlong(axis, a, b, bb, pad = 1) {
+  const lo = bb.min.map((v) => v - pad), hi = bb.max.map((v) => v + pad);
+  lo[axis] = a; hi[axis] = b;
+  return makeBox(lo, hi);
+}
+export function solidsOf(shape) {
+  if (!shape) return [];
+  try { const s = shape.solids; return s.length ? s : []; } catch { return []; }
+}
+function safeVol(s) { try { return measureVolume(s); } catch { return 0; } }
+
+// ---------- analyse ----------
+// Zoekt per as de zones waar de vorm prismatisch is (doorsnede constant),
+// op basis van de normalen per vlak in de mesh.
+export const MIN_ZONE = 3; // mm: smallere rechte stukken worden niet voorgesteld
+
+// Normalen van een vlak bemonsteren (ook kleine sliver-vlakjes die de mesh mist).
+function faceNormals(f) {
+  const out = [];
+  if (f.geomType === 'PLANE') { out.push(f.normalAt().toTuple()); return out; }
+  for (const u of [0.02, 0.35, 0.65, 0.98]) for (const v of [0.02, 0.35, 0.65, 0.98]) {
+    try { out.push(f.normalAt(f.pointOnSurface(u, v)).toTuple()); } catch { /* */ }
+  }
+  return out;
+}
+
+export function analyzeShape(shape) {
+  const bb = bounds(shape);
+  const mesh = shape.mesh({ tolerance: 0.2, angularTolerance: 0.2 });
+  const faces = shape.faces.map((f) => {
+    const [mn, mx] = f.boundingBox.bounds;
+    return { lo: mn, hi: mx, normals: faceNormals(f) };
+  });
+  const axes = [0, 1, 2].map((a) => {
+    const blocked = [];
+    for (const f of faces) {
+      const prism = f.normals.every((n) => Math.abs(n[a]) < 0.01);
+      if (!prism) blocked.push([f.lo[a], f.hi[a]]);
+    }
+    blocked.sort((p, q) => p[0] - q[0]);
+    const zones = [];
+    let cur = bb.min[a];
+    for (const [lo, hi] of blocked) {
+      if (lo - cur > MIN_ZONE) zones.push([r1(cur), r1(lo)]);
+      cur = Math.max(cur, hi);
+    }
+    if (bb.max[a] - cur > MIN_ZONE) zones.push([r1(cur), r1(bb.max[a])]);
+    return { axis: a, min: bb.min[a], max: bb.max[a], zones };
+  });
+  return { bb, axes, mesh };
+}
+
+// Snappunten uit de B-rep: hoekpunten, middens van randen en middelpunten van bogen.
+export function snapPoints(shape) {
+  const pts = [];
+  const seen = new Set();
+  const add = (p, kind) => {
+    const k = p.map((v) => Math.round(v * 100)).join(',');
+    if (seen.has(k)) return; seen.add(k); pts.push({ p: p.map((v) => Math.round(v * 1000) / 1000), kind });
+  };
+  for (const e of shape.edges) {
+    try {
+      const a = e.startPoint.toTuple(), b = e.endPoint.toTuple(), m = e.pointAt(0.5).toTuple();
+      add(a, 'hoekpunt'); add(b, 'hoekpunt');
+      if (e.geomType === 'CIRCLE') {
+        const q = e.pointAt(0.25).toTuple();
+        const c = circumcenter(a, m, q) || circumcenter(a, q, e.pointAt(0.75).toTuple());
+        if (c) add(c, 'middelpunt');
+        add(m, 'midden rand');
+      } else add(m, 'midden rand');
+    } catch { /* */ }
+  }
+  return pts;
+}
+function circumcenter(a, b, c) {
+  const ab = b.map((v, i) => v - a[i]), ac = c.map((v, i) => v - a[i]);
+  const n = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+  const n2 = n[0] ** 2 + n[1] ** 2 + n[2] ** 2;
+  if (n2 < 1e-9) return null;
+  const ab2 = ab.reduce((s, v) => s + v * v, 0), ac2 = ac.reduce((s, v) => s + v * v, 0);
+  const t1 = [n[1] * ab[2] - n[2] * ab[1], n[2] * ab[0] - n[0] * ab[2], n[0] * ab[1] - n[1] * ab[0]]; // n x ab
+  const t2 = [ac[1] * n[2] - ac[2] * n[1], ac[2] * n[0] - ac[0] * n[2], ac[0] * n[1] - ac[1] * n[0]]; // ac x n
+  return a.map((v, i) => v + (ab2 * t2[i] + ac2 * t1[i]) / (2 * n2));
+}
+
+// Oppervlakte van de doorsnede in vlak axis=pos (via een dunne schijf).
+export function sectionArea(shape, axis, pos, t = 0.05) {
+  const bb = bounds(shape);
+  const slab = boxAlong(axis, pos - t / 2, pos + t / 2, bb, 5);
+  const v = safeVol(shape.clone().intersect(slab));
+  return v / t;
+}
+
+// Een snijvlak is geldig als de wand het vlak loodrecht kruist:
+// de doorsnede verandert dan niet (eerste orde) rond het vlak.
+export function checkPlane(shape, axis, pos) {
+  const d = 0.5;
+  const a0 = sectionArea(shape, axis, pos);
+  if (a0 < 1) return { valid: false, area: a0, reason: 'vlak raakt de vorm niet' };
+  const am = sectionArea(shape, axis, pos - d), ap = sectionArea(shape, axis, pos + d);
+  const dev = Math.max(Math.abs(am - a0), Math.abs(ap - a0)) / a0;
+  return { valid: dev < 0.004, area: a0, dev,
+    reason: dev < 0.004 ? 'wand loodrecht op het vlak' : `wand niet loodrecht (${(dev * 100).toFixed(1)}% verschil)` };
+}
+
+// Voorstellen voor snijvlakken per as: prismatische zones en het midden van de vorm.
+export function suggestPlanes(shape, analysis) {
+  return analysis.axes.map((ax) => {
+    const out = [];
+    for (const [a, b] of ax.zones) {
+      out.push({ kind: 'zone', zone: [a, b], cut: r1((a + b) / 2), valid: true,
+        label: `zone ${a} … ${b} (${r1(b - a)} mm recht)` });
+    }
+    const mid = r1((ax.min + ax.max) / 2);
+    const inZone = ax.zones.some(([a, b]) => mid >= a - EPS && mid <= b + EPS);
+    if (!inZone) {
+      const chk = checkPlane(shape, ax.axis, mid);
+      out.push({ kind: 'plane', zone: [mid, mid], cut: mid, valid: chk.valid,
+        label: `vlak door het midden (${mid})${chk.valid ? '' : ' – ' + chk.reason}` });
+    }
+    return out;
+  });
+}
+
+// 3 punten -> vlak evenwijdig aan het dichtstbijzijnde hoofdvlak.
+export function planeFrom3Points(p) {
+  const u = p[1].map((v, i) => v - p[0][i]), w = p[2].map((v, i) => v - p[0][i]);
+  const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+  if (Math.hypot(...n) < 1e-6) return null;
+  const abs = n.map(Math.abs);
+  const axis = abs.indexOf(Math.max(...abs));
+  const pos = r1((p[0][axis] + p[1][axis] + p[2][axis]) / 3);
+  const len = Math.hypot(...n) || 1;
+  const tilt = Math.acos(Math.min(1, abs[axis] / len)) * 180 / Math.PI;
+  return { axis, pos, tilt };
+}
+
+// ---------- verlengen ----------
+// Knip de vorm open in vlak axis=pos en voeg een recht stuk van lengte L toe.
+export function stretch(shape, axis, pos, L) {
+  if (!L) return shape;
+  const bb = bounds(shape);
+  const total = safeVol(shape);
+  const lo = shape.clone().intersect(boxAlong(axis, bb.min[axis] - 1, pos, bb, 2));
+  let hi = shape.clone().intersect(boxAlong(axis, pos, bb.max[axis] + 1, bb, 2));
+  const vl = safeVol(lo);
+  if (Math.abs(vl + safeVol(hi) - total) > total * 1e-3) {
+    // OpenCascade faalt soms bij heel kleine vlakjes: probeer het andere stuk via aftrekken
+    hi = shape.clone().cut(boxAlong(axis, bb.min[axis] - 1, pos, bb, 2));
+    if (Math.abs(vl + safeVol(hi) - total) > total * 1e-3) {
+      throw new Error(`OpenCascade kon de vorm niet snijden op ${'xyz'[axis]} = ${pos}. Kies een snijvlak iets verderop.`);
+    }
+  }
+  const dir = [0, 0, 0]; dir[axis] = 1;
+  const capFaces = hi.faces.filter((f) => {
+    if (f.geomType !== 'PLANE') return false;
+    const c = f.center.toTuple();
+    if (Math.abs(c[axis] - pos) > 1e-3) return false;
+    const n = f.normalAt().toTuple();
+    return Math.abs(Math.abs(n[axis]) - 1) < 1e-6;
+  });
+  if (!capFaces.length) throw new Error(`geen doorsnede gevonden in het snijvlak ${'xyz'[axis]} = ${pos}`);
+  const move = [0, 0, 0]; move[axis] = L;
+  let res = lo.fuse(hi.translate(move));
+  const vec = new Vector(move);
+  for (const f of capFaces) res = res.fuse(basicFaceExtrusion(f, vec));
+  try { res = res.simplify(); } catch { /* ok */ }
+  return res;
+}
+
+// Pas alle verlengingen toe (per as, van hoog naar laag zodat posities kloppen).
+export function makeVariant(shape, cuts) {
+  let s = shape;
+  const sorted = [...cuts].filter((c) => c.count > 0).sort((p, q) => q.cut - p.cut);
+  for (const c of sorted) s = stretch(s, c.axis, c.cut, c.count * c.raster);
+  return s;
+}
+
+// ---------- naden ----------
+// Naden per as: herhaalzone opgedeeld in rasters, rest volgens uitlijning.
+export function seamsForAxis(cfg) {
+  const R = cfg.raster;
+  const planes = (cfg.planes || []).slice().sort((p, q) => p.pos - q.pos);
+  const shift = (x, incl) => planes.reduce((s, p) => s + ((incl ? p.pos <= x + EPS : p.pos < x - EPS) ? p.count * R : 0), 0);
+  const out = [];
+  let zoneRaster = false;
+  if (cfg.zone) {
+    const [a, b] = cfg.zone;
+    const a2 = a + shift(a, false), b2 = b + shift(b, true);
+    const W = b2 - a2;
+    const n = Math.floor(W / R + 1e-6);
+    if (n > 0) {
+      zoneRaster = true;
+      const rest = W - n * R;
+      const start = cfg.align === 'begin' ? a2 : cfg.align === 'einde' ? a2 + rest : a2 + rest / 2;
+      for (let i = 0; i <= n; i++) out.push(r1(start + i * R + (cfg.offset || 0)));
+    }
+  }
+  for (const p of planes) {
+    const inZone = zoneRaster && p.pos >= cfg.zone[0] - EPS && p.pos <= cfg.zone[1] + EPS;
+    if (inZone) continue;
+    const p2 = p.pos + shift(p.pos, false);
+    for (let k = 0; k <= p.count; k++) out.push(r1(p2 + k * R));
+  }
+  return [...new Set([...out, ...(cfg.extra || [])])].sort((p, q) => p - q);
+}
+
+// ---------- maldelen ----------
+const LAYER_NAMES = (nLayers, closed) => Array.from({ length: nLayers }, (_, i) => {
+  if (closed && i === nLayers - 1) return 'deksel';
+  const last = closed ? nLayers - 2 : nLayers - 1;
+  if (i === 0) return 'onder';
+  if (i === last) return 'boven';
+  return 'midden';
+});
+
+export function buildMold(vorm, opts) {
+  const t0 = Date.now();
+  const bb = bounds(vorm);
+  const { wall, floor, closed, lid } = opts;
+  const rim = !closed ? Math.max(0, opts.rim || 0) : 0;
+  const lidLayer = false; // deksel = stroken (zie onder)
+  const omin = [bb.min[0] - wall, bb.min[1] - wall, bb.min[2] - floor];
+  const omax = [bb.max[0] + wall, bb.max[1] + wall, bb.max[2] + (closed ? lid : rim)];
+  let cavity = vorm.clone();
+  if (rim > 0) {
+    // gietrand: de bovenkant van de vorm recht omhoog doortrekken tot door de mal,
+    // zodat het gips boven een afronding niet tot 0 mm uitloopt
+    const cap = topCap(vorm, bb);
+    for (const f of cap.faces) cavity = cavity.fuse(basicFaceExtrusion(f, new Vector([0, 0, rim + 1 + cap.drop])));
+  }
+  // gesloten: gietkraag (conisch) van de top van de vorm tot boven de mal = deel van de holte
+  const stripAx = closed ? stripAxisFor(bb, opts) : 0; // stroken lopen langs deze as (van wand tot wand)
+  const repAx = 1 - stripAx;                             // en worden herhaald langs deze as
+  let pour = null;
+  if (closed) {
+    const S = [bb.min[repAx], ...opts.seams[repAx].filter((v) => v > bb.min[repAx] + 0.5 && v < bb.max[repAx] - 0.5), bb.max[repAx]];
+    const c = [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2];
+    // midden van de strook die het dichtst bij het midden van de vorm ligt
+    let best = null;
+    for (let i = 0; i < S.length - 1; i++) { const m = (S[i] + S[i + 1]) / 2; if (!best || Math.abs(m - c[repAx]) < Math.abs(best - c[repAx])) best = m; }
+    const pp = [0, 0]; pp[stripAx] = c[stripAx]; pp[repAx] = best;
+    pour = opts.pourAt ? [...opts.pourAt] : pp;
+    const zTop = omax[2];
+    // hoogte van de vorm onder het gietgat (smalle kolom snijden)
+    let z0 = bb.max[2];
+    try { const col = vorm.clone().intersect(makeBox([pour[0] - 1, pour[1] - 1, bb.min[2] - 1], [pour[0] + 1, pour[1] + 1, bb.max[2] + 1])); z0 = bounds(col).max[2]; } catch {}
+    const tanA = Math.tan((opts.pourDraft ?? 5) * Math.PI / 180);
+    const rTop = opts.pourD / 2, h = zTop + 1 - (z0 - 2);
+    const rBot = Math.max(3, rTop - h * tanA);
+    cavity = cavity.fuse(frustum(rBot, rTop + tanA, h, [pour[0], pour[1], z0 - 2]));
+  }
+  let block = makeBox(omin, omax);
+  const ch = Math.max(0, opts.chamfer || 0);
+  if (ch > 0) {
+    // 45° afschuining op de 4 staande buitenhoeken (hoekstukken, spanband)
+    const h = omax[2] - omin[2] + 2;
+    for (const [cx, cy, sx, sy] of [[omin[0], omin[1], 1, 1], [omax[0], omin[1], -1, 1], [omax[0], omax[1], -1, -1], [omin[0], omax[1], 1, -1]]) {
+      const tri = draw([cx - sx, cy - sy]).lineTo([cx + sx * ch, cy - sy]).lineTo([cx - sx, cy + sy * ch]).close()
+        .sketchOnPlane('XY', omin[2] - 1).extrude(h);
+      block = block.cut(tri);
+    }
+  }
+  let M = block.cut(cavity);
+
+  // naden binnen de vorm
+  // naden binnen de vorm, of exact op een buitenvlak ervan (aangeklikt vlak)
+  const onB = (a, v) => Math.abs(v - bb.min[a]) < 0.01 || Math.abs(v - bb.max[a]) < 0.01;
+  const inside = (a, s) => [...new Set(s.filter((v) => (v > bb.min[a] + 0.5 && v < bb.max[a] - 0.5) || onB(a, v)).map((v) => (onB(a, v) ? (Math.abs(v - bb.min[a]) < 0.01 ? bb.min[a] : bb.max[a]) : v)))].sort((x, y) => x - y);
+  const sx = inside(0, opts.seams[0]), sy = inside(1, opts.seams[1]);
+  const sz = inside(2, opts.seams[2]);
+  const X = [omin[0], ...sx, omax[0]], Y = [omin[1], ...sy, omax[1]];
+  const Z = [omin[2], ...new Set([...sz, ...(lidLayer ? [bb.max[2]] : [])]), omax[2]].sort((x, y) => x - y);
+  const layerNames = LAYER_NAMES(Z.length - 1, lidLayer);
+
+  const extras = [];
+  // gesloten: dekselzone (boven de vorm) apart houden voor de stroken
+  let lidM = null, stripBox = null;
+  if (closed) {
+    const sL = Math.max(0, opts.ledge ?? 8);
+    const lo = [0, 0, bb.max[2]], hi = [0, 0, omax[2] + 1];
+    lo[stripAx] = bb.min[stripAx] - sL; hi[stripAx] = bb.max[stripAx] + sL; // rust op een richel in de eindwanden
+    lo[repAx] = bb.min[repAx]; hi[repAx] = bb.max[repAx];
+    stripBox = [lo, hi];
+    const box = makeBox(lo, hi);
+    lidM = M.clone().intersect(box);
+    M = M.cut(box);
+  }
+  const pieces = [];
+  for (let k = 0; k < Z.length - 1; k++) {
+    for (let i = 0; i < X.length - 1; i++) {
+      for (let j = 0; j < Y.length - 1; j++) {
+        const cellBox = makeBox([X[i], Y[j], Z[k]], [X[i + 1], Y[j + 1], Z[k + 1]]);
+        const part = M.clone().intersect(cellBox);
+        const sols = solidsOf(part).filter((s) => safeVol(s) > 50);
+        sols.forEach((s, n) => {
+          const endX = i === 0 || i === X.length - 2, endY = j === 0 || j === Y.length - 2;
+          let plan = endX && endY ? 'hoek' : endX || endY ? 'wand' : 'vloer';
+          if (plan === 'vloer' && k > 0) plan = (closed && k === Z.length - 2) ? 'plaat' : 'binnen';
+          pieces.push({ shape: s, layer: k, layerName: layerNames[k], i, j, n, plan,
+            cell: [[X[i], Y[j], Z[k]], [X[i + 1], Y[j + 1], Z[k + 1]]] });
+        });
+      }
+    }
+  }
+
+  // locks
+  const lockLog = [];
+  const keyOpts = { ...opts, outer: { min: omin, max: omax } };
+  if (opts.tongue) addRibs(pieces, X, Y, Z, { min: omin, max: omax }, opts, lockLog);
+  if (opts.keys) addKeys(pieces, vorm, X, Y, Z, keyOpts, lockLog);
+  if (closed) {
+    const [lo, hi] = stripBox;
+    const R = repAx === 0 ? X : Y;
+    let cuts = [lo[repAx], ...R.filter((v) => v > lo[repAx] + 0.5 && v < hi[repAx] - 0.5), hi[repAx]];
+    // te smalle eindstroken (< 20 mm) samenvoegen met de buur
+    const minW = 20;
+    if (cuts.length > 2 && cuts[1] - cuts[0] < minW) cuts.splice(1, 1);
+    if (cuts.length > 2 && cuts[cuts.length - 1] - cuts[cuts.length - 2] < minW) cuts.splice(cuts.length - 2, 1);
+    const strips = [];
+    for (let n = 0; n < cuts.length - 1; n++) {
+      const a = [...lo], b = [...hi]; a[repAx] = cuts[n]; b[repAx] = cuts[n + 1];
+      for (const sol of solidsOf(lidM.clone().intersect(makeBox(a, b))).filter((q) => safeVol(q) > 50)) {
+        strips.push({ shape: sol, layer: Z.length - 1, layerName: 'deksel', i: -1, j: -1, n, plan: 'strook', cell: [a, b] });
+      }
+    }
+    // losse stukken onder het deksel (vorm met bolle bovenkant): vastmaken aan de strook erboven
+    const top = Z.length - 2;
+    for (let q = pieces.length - 1; q >= 0; q--) {
+      const P = pieces[q];
+      if (P.layer !== top || (P.plan !== 'plaat' && P.plan !== 'binnen' && P.plan !== 'vloer')) continue;
+      const pb = bounds(P.shape);
+      let bestS = null, ov = 0;
+      for (const St of strips) { const o = Math.min(pb.max[repAx], St.cell[1][repAx]) - Math.max(pb.min[repAx], St.cell[0][repAx]); if (o > ov) { ov = o; bestS = St; } }
+      if (bestS) { bestS.shape = bestS.shape.fuse(P.shape).simplify(); pieces.splice(q, 1); lockLog.push(`los stuk onder het deksel vastgemaakt aan strook ${bestS.n + 1}`); }
+    }
+    for (const St of strips) {
+      const [a, b] = St.cell;
+      St.name = pour && pour[repAx] > a[repAx] && pour[repAx] < b[repAx] ? 'deksel-gietstrook' : 'deksel-strook';
+      if (pour && [a[repAx], b[repAx]].some((v) => Math.abs(v - pour[repAx]) < opts.pourD / 2)) lockLog.push(`let op: gietkraag ligt op een strooknaad (${'xy'[repAx]} = ${pour[repAx]})`);
+    }
+    pieces.push(...strips);
+    lockLog.push(`deksel: ${strips.length} stroken langs ${'XY'[stripAx]}, richel ${opts.ledge ?? 8} mm`);
+  }
+  let dovetails = [];
+  if (opts.dovetail) dovetails = addDovetails(pieces, X, Y, Z, { min: omin, max: omax }, opts, lockLog);
+  if (dovetails.length) extras.push(...dovetails);
+
+  for (const p of pieces) {
+    if (p.plan !== 'strook') p.name = `${p.layerName}-${p.plan}`;
+    p.type = 'mal';
+  }
+  const all = [...pieces, ...extras.map((e) => ({ ...e, layerName: 'los', plan: e.type, type: e.type || 'stop' }))];
+  classify(all);
+  for (const p of all) if (p.fixedCount) p.count = p.fixedCount;
+  return { pieces: all, grid: { X, Y, Z }, outer: { min: omin, max: omax }, pour, ms: Date.now() - t0, lockLog };
+}
+
+// stroken overspannen de kortste binnenmaat (tenzij lidAxis 'x' of 'y' gekozen is)
+function stripAxisFor(bb, opts) {
+  if (opts.lidAxis === 'x') return 0;
+  if (opts.lidAxis === 'y') return 1;
+  return (bb.max[0] - bb.min[0]) <= (bb.max[1] - bb.min[1]) ? 0 : 1;
+}
+function frustum(rBot, rTop, h, at) {
+  return draw([0, 0]).hLineTo(rBot).lineTo([rTop, h]).hLineTo(0).close()
+    .sketchOnPlane('XZ').revolve([0, 0, 1]).translate(at);
+}
+
+// Vlak van de vorm onder punt p: enkel vlakke vlakken evenwijdig aan XY/YZ/XZ.
+export function axisFaceAt(shape, p, tol = 0.3) {
+  let other = null;
+  for (const f of shape.faces) {
+    const [mn, mx] = f.boundingBox.bounds;
+    if ([0, 1, 2].some((a) => p[a] < mn[a] - tol || p[a] > mx[a] + tol)) continue;
+    let planar = false;
+    try { planar = f.geomType === 'PLANE'; } catch {}
+    if (!planar) { other = other || 'gebogen'; continue; }
+    const n = f.normalAt(); const v = [n.x, n.y, n.z];
+    const axis = [0, 1, 2].reduce((b, a) => (Math.abs(v[a]) > Math.abs(v[b]) ? a : b), 0);
+    if (Math.abs(v[axis]) < 0.9998) { other = other || 'schuin'; continue; }
+    if (Math.abs((mn[axis] + mx[axis]) / 2 - p[axis]) > tol) continue;
+    return { axis, pos: Math.round(((mn[axis] + mx[axis]) / 2) * 1000) / 1000 };
+  }
+  return { error: other || 'geen vlak gevonden' };
+}
+
+// Bovenste doorsnede van de vorm: vlakke bovenvlakken, of anders een doorsnede net onder de top.
+function topCap(vorm, bb) {
+  const z = bb.max[2];
+  const flat = vorm.faces.filter((f) => f.geomType === 'PLANE' && Math.abs(f.center.toTuple()[2] - z) < 1e-3 && f.normalAt().toTuple()[2] > 0.999);
+  if (flat.length) return { faces: flat, drop: 0 };
+  const drop = Math.min(1, (bb.max[2] - bb.min[2]) * 0.01);
+  const lo = vorm.clone().intersect(makeBox([bb.min[0] - 1, bb.min[1] - 1, bb.min[2] - 1], [bb.max[0] + 1, bb.max[1] + 1, z - drop]));
+  const faces = lo.faces.filter((f) => f.geomType === 'PLANE' && Math.abs(f.center.toTuple()[2] - (z - drop)) < 1e-3 && f.normalAt().toTuple()[2] > 0.999);
+  return { faces, drop };
+}
+
+// ---------- offset van een vlakke doorsnede (OpenCascade 2D-offset) ----------
+function offsetFace(face, d) {
+  const OC = getOC();
+  const mk = new OC.BRepOffsetAPI_MakeOffset(face.wrapped, OC.GeomAbs_JoinType.GeomAbs_Arc, false);
+  mk.Perform(d, 0);
+  const sh = cast(mk.Shape());
+  mk.delete();
+  const wires = sh.constructor.name === 'Wire' ? [sh] : sh.wires;
+  return wires.map((w) => makeFace(w));
+}
+function sectionFaces(vorm, bb, z) {
+  if (z >= bb.max[2] - 1e-3) return topCap(vorm, bb).faces;
+  const lo = vorm.clone().intersect(makeBox([bb.min[0] - 1, bb.min[1] - 1, bb.min[2] - 1], [bb.max[0] + 1, bb.max[1] + 1, z]));
+  return lo.faces.filter((f) => f.geomType === 'PLANE' && Math.abs(f.center.toTuple()[2] - z) < 1e-3 && f.normalAt().toTuple()[2] > 0.999);
+}
+function band(face, d0, d1, z, h) {
+  const up = new Vector([0, 0, h]);
+  let out = null;
+  for (const f of offsetFace(face, d1)) { const e = basicFaceExtrusion(f, up); out = out ? out.fuse(e) : e; }
+  if (!out) return null;
+  for (const f of offsetFace(face, d0)) out = out.cut(basicFaceExtrusion(f, up));
+  return out.translate([0, 0, z - face.center.toTuple()[2]]);
+}
+
+// ---------- tand-en-groef tussen lagen ----------
+// Een ring op vaste afstand van de holte: tand boven op het onderste stuk, groef (met speling) in het bovenste.
+function addTongues(pieces, vorm, bb, X, Y, Z, outer, opts, log) {
+  const { tgDist = 12, tgWidth = 6, tgHeight = 3, clearance = 0.3 } = opts;
+  for (let k = 1; k < Z.length - 1; k++) {
+    const z = Z[k];
+    let faces;
+    try { faces = sectionFaces(vorm, bb, z); } catch { faces = []; }
+    if (!faces.length) { log.push(`tand-en-groef: geen doorsnede op z=${z}`); continue; }
+    let male = null, female = null;
+    try {
+      for (const f of faces) {
+        const m = band(f, tgDist, tgDist + tgWidth, z, tgHeight);
+        const fe = band(f, tgDist - clearance, tgDist + tgWidth + clearance, z, tgHeight + clearance);
+        male = male ? male.fuse(m) : m; female = female ? female.fuse(fe) : fe;
+      }
+    } catch (e) { log.push(`tand-en-groef op z=${z} mislukt: ${e.message || e}`); continue; }
+    // binnen de buitenkant houden
+    const inset = makeBox([outer.min[0] + 3, outer.min[1] + 3, z - 1], [outer.max[0] - 3, outer.max[1] - 3, z + tgHeight + 2]);
+    male = male.intersect(inset.clone()); female = female.intersect(inset);
+    const below = pieces.filter((p) => p.layer === k - 1), above = pieces.filter((p) => p.layer === k);
+    for (const A of below) {
+      const [c0, c1] = A.cell;
+      const part = male.clone().intersect(makeBox([c0[0], c0[1], z - 1], [c1[0], c1[1], z + tgHeight + 1]));
+      if (safeVol(part) < 1) continue;
+      if (measureDistanceBetween(part, A.shape) > 0.01) continue;
+      A.shape = A.shape.fuse(part);
+      A.tongue = (A.tongue || 0) + 1;
+    }
+    for (const B of above) {
+      const [c0, c1] = B.cell;
+      const part = female.clone().intersect(makeBox([c0[0], c0[1], z - 1], [c1[0], c1[1], z + tgHeight + 2]));
+      if (safeVol(part) < 1) continue;
+      if (measureDistanceBetween(part, B.shape) > 0.01) continue;
+      B.shape = B.shape.cut(part);
+      B.groove = (B.groove || 0) + 1;
+    }
+  }
+}
+
+// ---------- tand-en-groef: rechte tand met ronde kop, open aan de buitenkant ----------
+// Op elke naad tussen twee maldelen: de tand loopt loodrecht op de buitenwand naar binnen
+// en eindigt rond op afstand van de holte. Zo is hij in een open siliconen moedermal te gieten.
+function obround(u0, L, w) {
+  const r = w / 2;
+  return draw([u0, -r]).hLineTo(L - r).threePointsArcTo([L - r, r], [L, 0]).hLineTo(u0).close();
+}
+function rib(origin, uDir, nDir, u0, L, w, h, draftDeg) {
+  const wTop = Math.max(1, w - 2 * h * Math.tan(draftDeg * Math.PI / 180));
+  const pl0 = new Plane(origin, uDir, nDir);
+  const pl1 = new Plane(origin.map((v, i) => v + nDir[i] * h), uDir, nDir);
+  const s0 = obround(u0, L, w).sketchOnPlane(pl0);
+  const s1 = obround(u0, L - (w - wTop) / 2, wTop).sketchOnPlane(pl1);
+  return s0.loftWith(s1);
+}
+function addRibs(pieces, X, Y, Z, outer, opts, log) {
+  const { tgWidth = 8, tgHeight = 4, tgDraft = 8, tgDist = 12, wall = 35, clearance = 0.3 } = opts;
+  const L = Math.max(tgWidth, Math.min(wall - tgDist, opts.tgLen || wall - tgDist));
+  const byCell = new Map();
+  for (const p of pieces) { const k = `${p.layer},${p.i},${p.j}`; byCell.set(k, [...(byCell.get(k) || []), p]); }
+  const ops = new Map();
+  const op = (p) => { if (!ops.has(p)) ops.set(p, { fuse: [], cut: [] }); return ops.get(p); };
+  const inner = (P) => P.plan === 'vloer' || P.plan === 'plaat' || P.plan === 'binnen';
+  for (const A of pieces) {
+    const nb = [[0, A.i + 1, A.j, A.layer, X[A.i + 1]], [1, A.i, A.j + 1, A.layer, Y[A.j + 1]], [2, A.i, A.j, A.layer + 1, Z[A.layer + 1]]];
+    for (const [axis, i, j, k, pos] of nb) {
+      for (const B of byCell.get(`${k},${i},${j}`) || []) {
+        const fa = facesOnPlane(A.shape, axis, pos, 1), fb = facesOnPlane(B.shape, axis, pos, -1);
+        if (!fa.length || !fb.length) continue;
+        const o = [0, 1, 2].filter((v) => v !== axis);
+        const rect = (fs) => {
+          const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+          for (const f of fs) { const [mn, mx] = f.boundingBox.bounds; o.forEach((a, n) => { lo[n] = Math.min(lo[n], mn[a]); hi[n] = Math.max(hi[n], mx[a]); }); }
+          return [lo, hi];
+        };
+        const [la, ha] = rect(fa), [lb, hb] = rect(fb);
+        const lo = [Math.max(la[0], lb[0]), Math.max(la[1], lb[1])], hi = [Math.min(ha[0], hb[0]), Math.min(ha[1], hb[1])];
+        // welke buitenkanten raakt dit contactvlak? (alleen staande buitenwanden)
+        let placed = 0;
+        // eerst staande buitenwanden; raakt de naad er geen, dan de onderkant (vloer)
+        const order = [...[0, 1].filter((n) => o[n] !== 2).map((n) => [n, [-1, 1]]), ...[0, 1].filter((n) => o[n] === 2).map((n) => [n, [-1]])];
+        for (const [n, sides] of order) {
+          const ax = o[n];
+          if (ax === 2 && placed) continue;
+          const t = 1 - n, tax = o[t];
+          for (const side of sides) {
+            const edge = side < 0 ? outer.min[ax] : outer.max[ax];
+            const touches = side < 0 ? Math.abs(lo[n] - edge) < 0.5 : Math.abs(hi[n] - edge) < 0.5;
+            if (!touches) continue;
+            const span = hi[t] - lo[t];
+            if (span < tgWidth + 8) { log.push(`naad ${'xyz'[axis]}=${pos}: te smal voor tand`); continue; }
+            // positie: midden van het contact (bij lagen: midden van de laag)
+            const q = [0, 0, 0]; q[axis] = pos; q[ax] = edge; q[tax] = r1((lo[t] + hi[t]) / 2);
+            const u = [0, 0, 0]; u[ax] = -side; // van de buitenkant naar binnen
+            // M/F-regel zoals bij de sleutels
+            let sign = 1;
+            if (axis !== 2) {
+              if (inner(A) !== inner(B)) { if (inner(B)) sign = -1; }
+              else {
+                const cx = (outer.min[0] + outer.max[0]) / 2, cy = (outer.min[1] + outer.max[1]) / 2;
+                const tg = [-(q[1] - cy), q[0] - cx];
+                if (tg[axis] < -1e-6) sign = -1;
+              }
+            }
+            const nv = [0, 0, 0]; nv[axis] = sign;
+            const [Mp, Fp] = sign > 0 ? [A, B] : [B, A];
+            const Lr = ax === 2 ? Math.max(tgWidth, Math.min(L, (opts.floor || 30) - tgDist)) : L;
+            try {
+              op(Mp).fuse.push(rib(q, u, nv, 0, Lr, tgWidth, tgHeight, tgDraft));
+              op(Fp).cut.push(rib(q.map((v, i) => v - nv[i] * 0.01), u, nv, -2, Lr + clearance, tgWidth + 2 * clearance, tgHeight + clearance + 0.01, tgDraft));
+              placed++;
+            } catch (e) { log.push(`tand op ${'xyz'[axis]}=${pos} mislukt: ${e.message || e}`); }
+          }
+        }
+        if (!placed && axis === 2) log.push(`laagnaad z=${pos} (${A.layer}/${A.i}/${A.j}): geen buitenwand, geen tand`);
+      }
+    }
+  }
+  for (const [p, { fuse, cut }] of ops) {
+    let s = p.shape;
+    for (const f of fuse) s = s.fuse(f);
+    for (const c of cut) s = s.cut(c);
+    p.shape = s;
+    p.keys = { m: fuse.length, f: cut.length };
+  }
+}
+
+// ---------- zwaluwstaartsloten (vlinders) aan de buitenkant ----------
+// Uitsparing over elke naad aan de buitenkant; de vlinder zelf is een los printdeel.
+function butterfly(len, waist, end, depth) {
+  // in XY, lange as langs X, gecentreerd in 0
+  const L = len / 2;
+  return draw([-L, -end / 2]).lineTo([0, -waist / 2]).lineTo([L, -end / 2]).lineTo([L, end / 2])
+    .lineTo([0, waist / 2]).lineTo([-L, end / 2]).close().sketchOnPlane('XY').extrude(depth);
+}
+function addDovetails(pieces, X, Y, Z, outer, opts, log) {
+  const { dtLen = 30, dtWaist = 8, dtEnd = 14, dtDepth = 4, clearance = 0.3 } = opts;
+  const pocket = butterfly(dtLen, dtWaist, dtEnd, dtDepth + 0.5);
+  const spots = []; // {p, rot:[axis,angle][], normal}
+  // staande naden: buitenvlakken aan voor- en achterkant / links en rechts, midden van elke laag
+  for (let k = 0; k < Z.length - 1; k++) {
+    const zc = (Z[k] + Z[k + 1]) / 2;
+    if (Z[k + 1] - Z[k] < dtEnd + 6) { log.push(`laag ${k + 1}: te laag voor een zwaluwstaartslot`); continue; }
+    for (const x of X.slice(1, -1)) {
+      spots.push({ p: [x, outer.min[1], zc], face: 'y-' }); spots.push({ p: [x, outer.max[1], zc], face: 'y+' });
+    }
+    for (const y of Y.slice(1, -1)) {
+      spots.push({ p: [outer.min[0], y, zc], face: 'x-' }); spots.push({ p: [outer.max[0], y, zc], face: 'x+' });
+    }
+  }
+  // onder de vloer: over elke naad, midden van elk vak
+  for (const x of X.slice(1, -1)) for (let j = 0; j < Y.length - 1; j++) spots.push({ p: [x, (Y[j] + Y[j + 1]) / 2, outer.min[2]], face: 'z-x' });
+  for (const y of Y.slice(1, -1)) for (let i = 0; i < X.length - 1; i++) spots.push({ p: [(X[i] + X[i + 1]) / 2, y, outer.min[2]], face: 'z-y' });
+
+  const place = (shape, spot) => {
+    // basisvorm: in XY, diepte langs +Z vanaf z=0. Draai zodat de diepte de mal in gaat.
+    let s = shape.clone();
+    switch (spot.face) {
+      case 'y-': s = s.rotate(-90, [0, 0, 0], [1, 0, 0]); break;            // +Z -> +Y, lange as X
+      case 'y+': s = s.rotate(90, [0, 0, 0], [1, 0, 0]); break;             // +Z -> -Y
+      case 'x-': s = s.rotate(90, [0, 0, 0], [0, 1, 0]).rotate(90, [0, 0, 0], [1, 0, 0]); break; // diepte +X, lange as Y
+      case 'x+': s = s.rotate(-90, [0, 0, 0], [0, 1, 0]).rotate(90, [0, 0, 0], [1, 0, 0]); break;
+      case 'z-x': break;                                                     // diepte +Z, lange as X
+      case 'z-y': s = s.rotate(90, [0, 0, 0], [0, 0, 1]); break;            // lange as Y
+    }
+    return s.translate(spot.p);
+  };
+  let n = 0;
+  for (const sp of spots) {
+    const P = place(pocket, sp);
+    let hits = 0;
+    for (const p of pieces) {
+      const [c0, c1] = p.cell;
+      // alleen stukken die aan deze plek grenzen
+      if (sp.p[0] < c0[0] - dtLen || sp.p[0] > c1[0] + dtLen || sp.p[1] < c0[1] - dtLen || sp.p[1] > c1[1] + dtLen || sp.p[2] < c0[2] - dtLen || sp.p[2] > c1[2] + dtLen) continue;
+      if (measureDistanceBetween(P, p.shape) > 0.01) continue;
+      const before = safeVol(p.shape);
+      const cut = p.shape.cut(P.clone());
+      if (before - safeVol(cut) > 1) { p.shape = cut; hits++; p.dovetails = (p.dovetails || 0) + 1; }
+    }
+    if (hits >= 2) n++;
+  }
+  if (!n) return [];
+  // het losse slot: vlinder met speling, iets minder dik dan de uitsparing diep is
+  const key = draw([-(dtLen / 2 - clearance), -(dtEnd / 2 - clearance)])
+    .lineTo([0, -(dtWaist / 2 - clearance)]).lineTo([dtLen / 2 - clearance, -(dtEnd / 2 - clearance)])
+    .lineTo([dtLen / 2 - clearance, dtEnd / 2 - clearance]).lineTo([0, dtWaist / 2 - clearance])
+    .lineTo([-(dtLen / 2 - clearance), dtEnd / 2 - clearance]).close().sketchOnPlane('XY').extrude(dtDepth - clearance);
+  return [{ name: 'zwaluwstaartslot', type: 'slot', shape: key, layer: -1, cell: null, fixedCount: n }];
+}
+
+// ---------- locks ----------
+// Afgeknotte kegel langs +Z, basis op z=0.
+function keyCone(r, h, draftDeg) {
+  const top = Math.max(0.5, r - h * Math.tan(draftDeg * Math.PI / 180));
+  return draw([0, 0]).hLineTo(r).lineTo([top, h]).hLineTo(0).close()
+    .sketchOnPlane('XZ').revolve([0, 0, 1]);
+}
+function orientKey(shape, axis, sign, p) {
+  let s = shape;
+  if (axis === 0) s = s.rotate(90, [0, 0, 0], [0, 1, 0]);
+  if (axis === 1) s = s.rotate(-90, [0, 0, 0], [1, 0, 0]);
+  if (sign < 0) { const m = [0, 0, 0]; m[axis] = 1; s = s.mirror(m, [0, 0, 0]); }
+  return s.translate(p);
+}
+
+function facesOnPlane(shape, axis, pos, sign) {
+  return shape.faces.filter((f) => {
+    if (f.geomType !== 'PLANE') return false;
+    const c = f.center.toTuple();
+    if (Math.abs(c[axis] - pos) > 1e-3) return false;
+    const n = f.normalAt().toTuple();
+    return Math.abs(n[axis] - sign) < 1e-6;
+  });
+}
+
+function addKeys(pieces, vorm, X, Y, Z, opts, log) {
+  const vb = bounds(vorm);
+  const center = [(vb.min[0] + vb.max[0]) / 2, (vb.min[1] + vb.max[1]) / 2];
+  const { keyD, keyH, keyDraft, keyMinDist, clearance } = opts;
+  const r = keyD / 2;
+  const male = keyCone(r, keyH, keyDraft);
+  const female = keyCone(r + clearance, keyH + clearance, keyDraft);
+  const probe = (p) => makeSphere(0.05).translate(p);
+  const ops = new Map(); // piece -> {fuse:[], cut:[]}
+  const op = (p) => { if (!ops.has(p)) ops.set(p, { fuse: [], cut: [] }); return ops.get(p); };
+
+  // kandidaatpaar: twee stukken die elkaar raken op een naadvlak
+  const pairs = [];
+  const byCell = new Map();
+  for (const p of pieces) byCell.set(`${p.layer},${p.i},${p.j}`, [...(byCell.get(`${p.layer},${p.i},${p.j}`) || []), p]);
+  for (const p of pieces) {
+    const nb = [[0, p.i + 1, p.j, p.layer, X[p.i + 1]], [1, p.i, p.j + 1, p.layer, Y[p.j + 1]], [2, p.i, p.j, p.layer + 1, Z[p.layer + 1]]];
+    for (const [axis, i, j, k, pos] of nb) {
+      for (const q of byCell.get(`${k},${i},${j}`) || []) pairs.push([p, q, axis, pos]);
+    }
+  }
+  for (const [A, B, axis, pos] of pairs) {
+    if (opts.tongue) continue; // tand-en-groef vervangt de sleutels
+    const fa = facesOnPlane(A.shape, axis, pos, 1), fb = facesOnPlane(B.shape, axis, pos, -1);
+    if (!fa.length || !fb.length) continue;
+    const o = [0, 1, 2].filter((v) => v !== axis);
+    // overlap van de bounding boxes van de contactvlakken
+    const rect = (fs) => {
+      const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+      for (const f of fs) { const [mn, mx] = f.boundingBox.bounds; o.forEach((a, n) => { lo[n] = Math.min(lo[n], mn[a]); hi[n] = Math.max(hi[n], mx[a]); }); }
+      return [lo, hi];
+    };
+    const [la, ha] = rect(fa), [lb, hb] = rect(fb);
+    const lo = [Math.max(la[0], lb[0]), Math.max(la[1], lb[1])], hi = [Math.min(ha[0], hb[0]), Math.min(ha[1], hb[1])];
+    const m = r + 2;
+    if (hi[0] - lo[0] < 2 * m || hi[1] - lo[1] < 2 * m) { log.push(`${A.layer}/${A.i}/${A.j}→${axis}: naad te smal voor sleutel`); continue; }
+    // raster van kandidaatpunten, kies het punt het verst van de holte
+    const G = 5, cands = [];
+    for (let u = 0; u < G; u++) for (let v = 0; v < G; v++) {
+      const q = [0, 0, 0]; q[axis] = pos;
+      q[o[0]] = lo[0] + m + (hi[0] - lo[0] - 2 * m) * (G === 1 ? 0.5 : u / (G - 1));
+      q[o[1]] = lo[1] + m + (hi[1] - lo[1] - 2 * m) * (G === 1 ? 0.5 : v / (G - 1));
+      cands.push(q);
+    }
+    const scored = [];
+    const om = opts.dovetail ? (opts.dtDepth || 4) + r + 3 : 0;
+    for (const q of cands) {
+      if (om && opts.outer && o.some((ax) => ax !== 2 && (q[ax] - opts.outer.min[ax] < om || opts.outer.max[ax] - q[ax] < om))) continue;
+      if (om && opts.outer && q[2] - opts.outer.min[2] < om) continue;
+      const pr = probe(q);
+      const onA = fa.some((f) => measureDistanceBetween(pr, f) < 0.01);
+      const onB = onA && fb.some((f) => measureDistanceBetween(pr, f) < 0.01);
+      if (!onB) continue;
+      const dv = measureDistanceBetween(pr, vorm);
+      if (dv < r + keyMinDist) continue;
+      scored.push({ q, d: Math.round(dv * 2) / 2 });
+    }
+    if (!scored.length) { log.push(`${A.name || A.layer}: geen plaats voor sleutel op naad ${'xyz'[axis]}=${pos}`); continue; }
+    // langste richting: 2 sleutels als de naad lang is
+    const long = Math.max(hi[0] - lo[0], hi[1] - lo[1]) > 70;
+    const midC = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+    const dir = hi[0] - lo[0] >= hi[1] - lo[1] ? 0 : 1;
+    const groups = long ? [scored.filter((s) => s.q[o[dir]] < midC[dir]), scored.filter((s) => s.q[o[dir]] >= midC[dir])] : [scored];
+    for (const g of groups) {
+      if (!g.length) continue;
+      // grootste afstand; bij gelijke afstand het punt dichtst bij het midden van de groep
+      const best = Math.max(...g.map((s) => s.d));
+      const top = g.filter((s) => s.d >= best - 0.5);
+      const gc = [0, 1].map((n) => top.reduce((acc, s) => acc + s.q[o[n]], 0) / top.length);
+      top.sort((s1, s2) => Math.hypot(s1.q[o[0]] - gc[0], s1.q[o[1]] - gc[1]) - Math.hypot(s2.q[o[0]] - gc[0], s2.q[o[1]] - gc[1]));
+      const q = top[0].q.map(r1);
+      // M/F-regel: tussen lagen zit de tand boven op het onderste stuk.
+      // Rondom: M wijst tegen de wijzers van de klok in (gezien van boven),
+      // zodat gedraaide stukken identiek zijn.
+      let sign = 1;
+      const inner = (P) => P.plan === 'vloer' || P.plan === 'plaat' || P.plan === 'binnen';
+      if (axis !== 2 && inner(A) !== inner(B)) {
+        // binnenstuk (vloer/deksel) krijgt de tand, wandstuk de groef
+        if (inner(B)) sign = -1;
+      } else if (axis !== 2) {
+        const t = [-(q[1] - center[1]), q[0] - center[0]];
+        if (t[axis] < -1e-6) sign = -1;
+      }
+      const [Mp, Fp] = sign > 0 ? [A, B] : [B, A];
+      op(Mp).fuse.push(orientKey(male.clone(), axis, sign, q));
+      op(Fp).cut.push(orientKey(female.clone(), axis, sign, q));
+    }
+  }
+  for (const [p, { fuse, cut }] of ops) {
+    let s = p.shape;
+    for (const f of fuse) s = s.fuse(f);
+    for (const c of cut) s = s.cut(c);
+    p.shape = s;
+    p.keys = { m: fuse.length, f: cut.length };
+  }
+}
+
+// ---------- unieke stukken ----------
+function classify(pieces) {
+  const groups = new Map();
+  for (const p of pieces) {
+    const b = bounds(p.shape);
+    const dims = [0, 1, 2].map((a) => r1(b.max[a] - b.min[a]));
+    const vol = safeVol(p.shape);
+    const area = (() => { try { return measureArea(p.shape); } catch { return 0; } })();
+    p.dims = dims; p.volume = vol;
+    // draaiing rond Z (90°) telt als hetzelfde stuk: grondvlakmaten gesorteerd
+    const plan = [dims[0], dims[1]].sort((a, b) => a - b);
+    const k = p.keys ? `${p.keys.m}m${p.keys.f}f` : '';
+    const sig = `${p.name}|${plan.join('x')}x${dims[2]}|${Math.round(vol)}|${Math.round(area)}|${k}`;
+    if (!groups.has(sig)) groups.set(sig, []);
+    groups.get(sig).push(p);
+  }
+  let idx = 0;
+  const byName = {};
+  for (const [, ps] of groups) {
+    const base = ps[0].name;
+    byName[base] = (byName[base] || 0) + 1;
+    const id = `${base}${byName[base] > 1 ? '-' + String.fromCharCode(96 + byName[base]) : ''}`;
+    ps.forEach((p) => { p.uid = id; p.group = idx; p.count = ps.length; });
+    idx++;
+  }
+}
+
+export function partsList(pieces) {
+  const m = new Map();
+  for (const p of pieces) if (!m.has(p.uid)) m.set(p.uid, { uid: p.uid, count: p.count, dims: p.dims, volume: p.volume, shape: p.shape, type: p.type, keys: p.keys });
+  return [...m.values()].sort((a, b) => a.uid.localeCompare(b.uid));
+}

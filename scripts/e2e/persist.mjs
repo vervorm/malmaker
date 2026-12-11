@@ -1,0 +1,32 @@
+import { createRequire } from 'node:module';
+const require = createRequire('/usr/local/lib/node_modules/');
+const { chromium } = require('playwright');
+const file = process.argv[2];
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 }, acceptDownloads: true });
+const logs = [];
+async function open() {
+  const page = await ctx.newPage(); page.on('pageerror', e => logs.push('PAGEERR ' + e.message));
+  await page.goto('http://localhost:4173/');
+  await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
+  await page.setInputFiles('input[type=file] >> nth=0', file);
+  await page.waitForSelector('.axis', { timeout: 60000 }); await page.waitForTimeout(1000);
+  return page;
+}
+let page = await open();
+const axes = await page.$$('.axis');
+let b = await axes[0].$$('.stepper button'); await b[1].click(); await b[1].click();
+await page.fill('label:has-text("Wanddikte") input', '40');
+await page.waitForTimeout(800);
+const dl = page.waitForEvent('download'); await page.click('text=Bewaar…'); const d = await dl; await d.saveAs('/tmp/s.json');
+await page.close();
+page = await open();
+console.log('wand', await page.inputValue('label:has-text("Wanddikte") input'));
+console.log('msg', await page.textContent('aside'). then(t => t.includes('teruggezet')));
+console.log('stepper', await page.$$eval('.stepper', els => els.map(e => e.textContent.trim())));
+await page.click('text=standaard'); console.log('na standaard', await page.inputValue('label:has-text("Wanddikte") input'));
+await page.setInputFiles('label.btnlike input', '/tmp/s.json'); await page.waitForTimeout(1500);
+console.log('na laden', await page.inputValue('label:has-text("Wanddikte") input'));
+await page.screenshot({ path: '/tmp/persist.png' });
+console.log(logs.join('\n'));
+await browser.close();

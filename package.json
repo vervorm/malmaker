@@ -1,0 +1,25 @@
+{
+  "name": "malmaker",
+  "version": "0.1.0",
+  "description": "Modulaire gipsmallen uit een STEP-vorm",
+  "scripts": {
+    "test": "node scripts/test-core.mjs voorbeelden/kubus-110x110x70-R5.step [1,0,1] closed",
+    "dev": "vite",
+    "build": "vite build",
+    "build:single": "vite build --mode single",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "replicad": "^1.2.2",
+    "replicad-opencascadejs": "^1.2.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "svelte": "^5.60.2",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "type": "module"
+}
