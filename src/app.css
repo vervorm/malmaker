@@ -64,3 +64,6 @@ label.btnlike:hover { background: #f3f3f3; }
 .plane.sel { outline: 2px solid var(--c, #333); outline-offset: 2px; border-radius: 6px; background: color-mix(in srgb, var(--c, #333) 10%, transparent); }
 .selinfo { border-left: 4px solid var(--c); background: color-mix(in srgb, var(--c) 10%, #fff); padding: 6px 8px; border-radius: 4px; font-size: 13px; display: flex; justify-content: space-between; gap: 6px; align-items: start; }
 p.small { font-size: 12px; }
+
+.cast { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.cast.ok { background: #30a46c; } .cast.licht { background: #f5a623; } .cast.zwaar { background: #e5484d; }

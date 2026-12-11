@@ -344,9 +344,11 @@ export function buildMold(vorm, opts) {
       let sh = cells[0].shape;
       for (const c of cells.slice(1)) sh = sh.fuse(c.shape);
       try { sh = sh.simplify(); } catch {}
+      let pl = cells[0].plain || cells[0].shape;
+      for (const c of cells.slice(1)) pl = pl.fuse(c.plain || c.shape);
       const a = [omin[0], omin[1], Z[lidK]], b = [omax[0], omax[1], Z[lidK + 1]]; a[repAx] = R[n]; b[repAx] = R[n + 1];
       const km = cells.reduce((t, c) => ({ m: t.m + (c.keys?.m || 0), f: t.f + (c.keys?.f || 0) }), { m: 0, f: 0 });
-      strips.push({ shape: sh, layer: lidK, layerName: 'deksel', i: repAx === 0 ? n : -1, j: repAx === 1 ? n : -1, n, plan: 'strook', cell: [a, b], keys: km });
+      strips.push({ shape: sh, plain: pl, layer: lidK, layerName: 'deksel', i: repAx === 0 ? n : -1, j: repAx === 1 ? n : -1, n, plan: 'strook', cell: [a, b], keys: km });
       for (const c of cells) pieces.splice(pieces.indexOf(c), 1);
     }
     // losse stukken onder het deksel (vorm met bolle bovenkant): vastmaken aan de strook erboven
@@ -360,7 +362,7 @@ export function buildMold(vorm, opts) {
       const pb = bounds(P.shape);
       let bestS = null, ov = 0;
       for (const St of strips) { const o = Math.min(pb.max[repAx], St.cell[1][repAx]) - Math.max(pb.min[repAx], St.cell[0][repAx]); if (o > ov) { ov = o; bestS = St; } }
-      if (bestS) { bestS.shape = bestS.shape.fuse(P.shape).simplify(); pieces.splice(q, 1); lockLog.push(`los stuk onder het deksel vastgemaakt aan strook ${bestS.n + 1}`); }
+      if (bestS) { bestS.shape = bestS.shape.fuse(P.shape).simplify(); bestS.plain = (bestS.plain || bestS.shape).fuse(P.plain || P.shape); pieces.splice(q, 1); lockLog.push(`los stuk onder het deksel vastgemaakt aan strook ${bestS.n + 1}`); }
     }
     for (const St of strips) {
       const [a, b] = St.cell;
@@ -570,6 +572,7 @@ function addRibs(pieces, X, Y, Z, outer, opts, log) {
   }
   for (const [p, { fuse, cut }] of ops) {
     let s = p.shape;
+    if (!p.plain) p.plain = p.shape; // zonder tand/groef: voor de gietbaarheidscheck
     for (const f of fuse) s = s.fuse(f);
     for (const c of cut) s = s.cut(c);
     p.shape = s;
@@ -758,6 +761,7 @@ function addKeys(pieces, vorm, X, Y, Z, opts, log) {
     let s = p.shape;
     for (const f of fuse) s = s.fuse(f);
     for (const c of cut) s = s.cut(c);
+    if (!p.plain) p.plain = p.shape;
     p.shape = s;
     p.keys = { m: fuse.length, f: cut.length };
   }
@@ -792,6 +796,6 @@ function classify(pieces) {
 
 export function partsList(pieces) {
   const m = new Map();
-  for (const p of pieces) if (!m.has(p.uid)) m.set(p.uid, { uid: p.uid, count: p.count, dims: p.dims, volume: p.volume, shape: p.shape, type: p.type, keys: p.keys });
+  for (const p of pieces) if (!m.has(p.uid)) m.set(p.uid, { uid: p.uid, count: p.count, dims: p.dims, volume: p.volume, shape: p.shape, plain: p.plain || p.shape, type: p.type, keys: p.keys });
   return [...m.values()].sort((a, b) => a.uid.localeCompare(b.uid));
 }

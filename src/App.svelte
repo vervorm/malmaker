@@ -5,6 +5,7 @@
   import { Viewer } from './lib/viewer.js';
   import * as G from './lib/geom.js';
   import { exportZip, download } from './lib/export.js';
+  import { castAnalysis, grade } from './lib/mother.js';
 
   const AX = ['X', 'Y', 'Z'];
   const AXC = ['#e5484d', '#30a46c', '#0090ff'];
@@ -38,6 +39,7 @@
     tongue: true, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 10, pourAt: null, pourDraft: 5, lidAxis: 'auto', pourMax: false, pourRim: 8, pourClearance: 0.5, stopCollar: 8,
+    motherExport: true, motherSil: 8, motherBase: 3, motherWall: 2.4,
   };
   // ---------- instellingen bewaren (browser) ----------
   const STORE = 'malmaker:v1';
@@ -56,6 +58,7 @@
   let showMold = $state(true);
   let selected = $state('');
   let showZones = $state(true);
+  let showUndercut = $state(true);
 
   function keyFor(i) {
     const b = G.bounds(solids[i]);
@@ -141,7 +144,7 @@
 
   onMount(() => {
     viewer = new Viewer(viewEl);
-    viewer.onSelect = (p) => { selected = p ? p.uid : ''; viewer.highlight(selected); };
+    viewer.onSelect = (p) => { selected = p ? p.uid : ''; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? (m) => castAnalysis(m).best : null); };
     viewer.onPlane = (pd) => selectPlane(pd ? { key: pd.key, kind: pd.kind, a: pd.kind === 'cut' ? pd.a : pd.axis, k: pd.k, pos: pd.pos } : null, true);
     initOC().then(() => { ocReady = true; busy = ''; }).catch((e) => { busy = ''; error = 'OpenCascade kon niet laden: ' + e.message; });
   });
@@ -412,7 +415,22 @@
       viewer.showPieces(showMold);
       viewer.setVormOpacity(showMold ? 0.35 : 1);
       viewer.setPlanes([], null);
-      parts = G.partsList(res.pieces).map((p) => ({ uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, keys: p.keys, color: palette(res.pieces.find((q) => q.uid === p.uid).group) }));
+      parts = G.partsList(res.pieces).map((p) => {
+        const item = list.find((q) => q.uid === p.uid);
+        let cast = null;
+        if (p.type === 'mal') {
+          const r = castAnalysis(item.mesh);
+          // zelfde richting, maar zonder tand/groef: wat komt van de vorm zelf?
+          let vormVol = r.best.vol;
+          if (p.plain !== p.shape) {
+            const r0 = castAnalysis(p.plain.mesh({ tolerance: 0.15, angularTolerance: 0.25 }));
+            vormVol = r0.dirs.find((d) => d.label === r.best.label).vol;
+          }
+          const lockVol = Math.max(0, r.best.vol - vormVol);
+          cast = { ...grade({ vol: vormVol }), lockText: lockVol > 20 ? `tand/groef ${(lockVol / 1000).toFixed(1)} cm³` : '', dir: r.best.label, side: sideName(res.pieces.find((q) => q.uid === p.uid), r.best, res.outer), all: r.dirs.map((d) => `${d.label}: ${(d.vol / 1000).toFixed(1)} cm³`).join(', ') };
+        }
+        return { uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, keys: p.keys, cast, color: palette(res.pieces.find((q) => q.uid === p.uid).group) };
+      });
       moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z }, pour: res.pourInfo };
       moldStale = false;
     });
@@ -431,13 +449,23 @@
     await work('Exporteren…', async () => {
       const { seams } = cutsAndSeams();
       await exportZip({ pieces: moldPieces, variant, name: fileName || 'mal',
+        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall } : null,
         params: { bestand: fileName, assen: $state.snapshot(axes), naden: seams, mal: $state.snapshot(mold) } });
     });
   }
   async function exportVariant() {
     if (variant) download(variant.blobSTEP(), `${fileName}-variant.step`);
   }
-  function selectPart(uid) { selected = selected === uid ? '' : uid; viewer.highlight(selected); }
+  function selectPart(uid) { selected = selected === uid ? '' : uid; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? (m) => castAnalysis(m).best : null); }
+  // open zijde in woorden: buitenkant / holtekant / boven / onder
+  function sideName(piece, dir, outer) {
+    const b = G.bounds(piece.shape);
+    const { a, s } = dir;
+    if (a === 2) return s > 0 ? 'bovenkant open' : 'onderkant open';
+    const atOuter = s > 0 ? Math.abs(b.max[a] - outer.max[a]) < 0.5 : Math.abs(b.min[a] - outer.min[a]) < 0.5;
+    const atOther = s > 0 ? Math.abs(b.min[a] - outer.min[a]) < 0.5 : Math.abs(b.max[a] - outer.max[a]) < 0.5;
+    return atOuter ? 'buitenkant open' : atOther ? 'holtekant open' : `naadkant ${dir.label} open`;
+  }
 </script>
 
 <div class="app">
@@ -606,20 +634,36 @@
           <h2>4 · Stuklijst</h2>
           <p class="muted">{moldInfo.total} maldelen, {moldInfo.unique} unieke ({(moldInfo.ms / 1000).toFixed(1)} s). Klik om te markeren.</p>
           <table>
-            <thead><tr><th></th><th>Onderdeel</th><th>×</th><th>Maat (mm)</th><th>M/F</th></tr></thead>
+            <thead><tr><th></th><th>Onderdeel</th><th>×</th><th>Maat (mm)</th><th>M/F</th><th title="Gietbaarheid in een open siliconen moedermal">Giet</th></tr></thead>
             <tbody>
               {#each parts as p}
                 <tr class:sel={selected === p.uid} onclick={() => selectPart(p.uid)}>
                   <td><i style="background:{p.color}"></i></td><td>{p.uid}</td><td>{p.count}</td>
                   <td>{p.dims.join('×')}</td><td>{p.keys ? `${p.keys.m}/${p.keys.f}` : ''}</td>
+                  <td>{#if p.cast}<span class="cast {p.cast.level}" title="vorm: {p.cast.text}{p.cast.lockText ? ', ' + p.cast.lockText : ''}; {p.cast.side} ({p.cast.dir}). Alle richtingen: {p.cast.all}"></span>{/if}</td>
                 </tr>
               {/each}
             </tbody>
           </table>
+          {#if selected && parts.find((q) => q.uid === selected)?.cast}
+            {@const sc = parts.find((q) => q.uid === selected).cast}
+            <p class="selinfo" style="--c:{sc.level === 'ok' ? '#30a46c' : sc.level === 'licht' ? '#f5a623' : '#e5484d'}">{selected}: {sc.side} ({sc.dir}), door de vorm: {sc.text}{#if sc.lockText}, plus {sc.lockText} (siliconen buigt){/if}.{#if (sc.level !== 'ok' || sc.lockText) && showUndercut}{" "}Rood = siliconen die bij het lossen moet buigen.{/if}</p>
+          {/if}
+          <label class="row small"><input type="checkbox" bind:checked={showUndercut} onchange={() => viewer.markUndercuts(selected, showUndercut ? (m) => castAnalysis(m).best : null)} /> Ondersnijdingen rood tonen bij het geselecteerde onderdeel</label>
           {#if moldInfo.log.length}
             <details><summary>{moldInfo.log.length} naden zonder sleutel</summary>
               <ul>{#each moldInfo.log as l}<li>{l}</li>{/each}</ul>
             </details>
+          {/if}
+          <h3>Moedermallen</h3>
+          <label class="row"><input type="checkbox" bind:checked={mold.motherExport} /> Moedermal per uniek gipsdeel meeëxporteren</label>
+          {#if mold.motherExport}
+            <div class="grid2">
+              <label title="Siliconen rondom en boven de master">Siliconen dikte<input type="number" min="3" step="1" bind:value={mold.motherSil} /></label>
+              <label>Bodemplaat<input type="number" min="1" step="0.5" bind:value={mold.motherBase} /></label>
+              <label>Wand kader<input type="number" min="1" step="0.2" bind:value={mold.motherWall} /></label>
+            </div>
+            <p class="muted">Per deel: de master op een bodemplaat (open gipsvlak tegen de bodem, in de beste richting) en een los kader dat rond de bodemplaat schuift. Het siliconenvolume staat in de stuklijst.</p>
           {/if}
           <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
         </section>

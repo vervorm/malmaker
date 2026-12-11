@@ -104,6 +104,24 @@ export class Viewer {
       g.userData.mesh.material.transparent = !!uid && p.uid !== uid;
     }
   }
+  // ondersnijdingen van een onderdeel in rood tonen (analyze(mesh) -> {blockTri})
+  markUndercuts(uid, analyze) {
+    for (const g of this.pieces) {
+      if (g.userData.overlay) { g.remove(g.userData.overlay); g.userData.overlay.geometry.dispose(); g.userData.overlay = null; }
+      const p = g.userData.mesh.userData.piece;
+      if (!uid || p.uid !== uid || !analyze) continue;
+      const r = analyze(p.mesh);
+      if (!r) continue;
+      const idx = [];
+      for (let t = 0; t < r.blockTri.length; t++) if (r.blockTri[t]) idx.push(p.mesh.triangles[3 * t], p.mesh.triangles[3 * t + 1], p.mesh.triangles[3 * t + 2]);
+      if (!idx.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(p.mesh.vertices, 3));
+      geo.setIndex(idx);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xe5484d, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      g.add(m); g.userData.overlay = m;
+    }
+  }
   setPlanes(planes, bb) {
     this._clear(this.planeGroup);
     if (!bb) return;
