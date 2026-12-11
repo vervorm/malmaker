@@ -122,6 +122,39 @@ export class Viewer {
       g.add(m); g.userData.overlay = m;
     }
   }
+  // ---- moedermallen-weergave ----
+  setMother(items) {
+    if (!this.motherGroup) { this.motherGroup = new THREE.Group(); this.scene.add(this.motherGroup); }
+    this._clear(this.motherGroup);
+    this.motherItems = [];
+    for (const it of items) {
+      const g = new THREE.Group();
+      if (it.mesh) {
+        const op = it.opacity ?? 1;
+        const mat = new THREE.MeshStandardMaterial({ color: it.color, roughness: 0.8, transparent: op < 1, opacity: op, depthWrite: op >= 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1 });
+        g.add(new THREE.Mesh(meshToGeometry(it.mesh), mat));
+        if (it.edges) g.add(new THREE.LineSegments(edgesToGeometry(it.edges), new THREE.LineBasicMaterial({ color: 0x3d3a33, transparent: true, opacity: op < 1 ? 0.3 : 0.55 })));
+      }
+      if (it.label) g.add(this._label(it.label, it.labelAt, it.labelW));
+      g.position.set(...(it.pos || [0, 0, 0]));
+      g.userData = it;
+      this.motherGroup.add(g);
+      this.motherItems.push(g);
+    }
+  }
+  _label(text, at, w = 120) {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 96;
+    const x = c.getContext('2d'); x.font = '600 52px system-ui, sans-serif'; x.fillStyle = '#2b2a26'; x.fillText(text, 6, 66);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
+    sp.scale.set(w, w * 96 / 1024, 1); sp.position.set(...(at || [0, 0, 0])); sp.center.set(0, 0.5);
+    return sp;
+  }
+  showMother(v) { if (this.motherGroup) this.motherGroup.visible = v; }
+  // per onderdeel (uid) en per rol (gips/master/kader/siliconen) tonen of verbergen
+  setHidden(hiddenUids, hiddenRoles = new Set()) {
+    for (const g of this.pieces || []) g.visible = !hiddenUids.has(g.userData.mesh.userData.piece.uid);
+    for (const g of this.motherItems || []) g.visible = !hiddenUids.has(g.userData.uid) && !hiddenRoles.has(g.userData.role);
+  }
   setPlanes(planes, bb) {
     this._clear(this.planeGroup);
     if (!bb) return;
@@ -166,11 +199,11 @@ export class Viewer {
       s.position.set(...p); this.pickGroup.add(s);
     }
   }
-  fit(bb) {
+  fit(bb, k = 1.25) {
     const c = new THREE.Vector3((bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2);
     const size = Math.max(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
     this.controls.target.copy(c);
-    this.camera.position.copy(c.clone().add(new THREE.Vector3(1.1, -1.6, 1.1).multiplyScalar(size * 1.25)));
+    this.camera.position.copy(c.clone().add(new THREE.Vector3(1.1, -1.6, 1.1).multiplyScalar(size * k)));
     this.grid.position.set(c.x, c.y, bb.min[2] - 0.01);
   }
   // ---- snappunten ----

@@ -99,3 +99,8 @@ doormidden → stadionvorm).
 - Na het genereren krijgt elk uniek gipsdeel in de stuklijst een bolletje: groen = geen ondersnijding, oranje = licht (siliconen buigt), rood = zwaar. De app zoekt per deel de beste open zijde (gipsvlak) uit de 6 asrichtingen: het deel moet recht uit een open siliconen mal kunnen. Ondersnijdingen worden gemeten met een raster van kolommen (1 mm) en apart getoond voor de vorm zelf en voor tand/groef.
 - Selecteer een deel: de ondersnijdingen kleuren rood in 3D.
 - Export (optie Moedermallen): per uniek deel `moedermal/<deel>-master-op-bodem.stl` (master met het open gipsvlak tegen een bodemplaat, siliconen dikte rondom) en `moedermal/<deel>-kader.stl` (los kader dat rond de bodemplaat schuift, tot 'siliconen dikte' boven de master). De stuklijst krijgt open zijde, ondersnijding en siliconenvolume (ml).
+
+## Masters en siliconen mallen bekijken
+
+- Knop **Masters en siliconen mallen bekijken** (onder de stuklijst): alle unieke gipsdelen naast elkaar, per deel van voor naar achter: het gipsdeel zoals het gegoten wordt (open gipsvlak boven), de master (printdeel) op de bodemplaat met het kader, en de siliconen mal die eruit volgt (omgedraaid, holte boven). Met de vinkjes onderaan toon/verberg je gipsdeel, master, kader en siliconen; met het oogje per onderdeel in de stuklijst toon/verberg je een heel onderdeel (ook in de malweergave).
+- De export gebruikt precies wat je hier ziet en voegt per deel ook `-siliconen-ter-controle.stl` toe.

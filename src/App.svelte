@@ -5,7 +5,7 @@
   import { Viewer } from './lib/viewer.js';
   import * as G from './lib/geom.js';
   import { exportZip, download } from './lib/export.js';
-  import { castAnalysis, grade } from './lib/mother.js';
+  import { castAnalysis, grade, motherMold } from './lib/mother.js';
 
   const AX = ['X', 'Y', 'Z'];
   const AXC = ['#e5484d', '#30a46c', '#0090ff'];
@@ -59,6 +59,13 @@
   let selected = $state('');
   let showZones = $state(true);
   let showUndercut = $state(true);
+  let view = $state('mal'); // 'mal' | 'master'
+  let hiddenUids = $state([]);
+  let hiddenRoles = $state([]);
+  let masterRows = $state([]);
+  let moldOuter = null;
+  let masterCache = null; // {key, rows:[{uid, dir, mm}]}
+  const ROLES = [['gips', 'gipsdeel'], ['master', 'master (print)'], ['kader', 'kader'], ['siliconen', 'siliconen mal']];
 
   function keyFor(i) {
     const b = G.bounds(solids[i]);
@@ -384,7 +391,7 @@
 
   // ---------- mal ----------
   function clearMold() {
-    moldPieces = []; parts = []; moldInfo = null; moldStale = false; selected = '';
+    moldPieces = []; parts = []; moldInfo = null; moldStale = false; selected = ''; view = 'mal'; masterCache = null;
     viewer?.setPieces([], null);
   }
   const palette = (i) => `hsl(${(i * 47) % 360}, 38%, ${60 + (i % 3) * 7}%)`;
@@ -410,7 +417,9 @@
         };
       });
       viewer.setPieces(list, c);
-      viewer.fit({ min: res.outer.min, max: res.outer.max });
+      moldOuter = { min: res.outer.min, max: res.outer.max };
+      view = 'mal'; masterCache = null;
+      viewer.fit(moldOuter);
       viewer.setExplode(explode);
       viewer.showPieces(showMold);
       viewer.setVormOpacity(showMold ? 0.35 : 1);
@@ -436,10 +445,59 @@
     });
   }
 
+  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall].join('|'); }
+  function computeMasters() {
+    const key = motherKey();
+    if (masterCache?.key === key) return masterCache.rows;
+    const rows = [];
+    for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
+      const r = castAnalysis(p.shape.mesh({ tolerance: 0.15, angularTolerance: 0.25 }));
+      const mm = motherMold(p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, pieceVolume: p.volume, preview: true });
+      rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
+    }
+    masterCache = { key, rows };
+    return rows;
+  }
+  async function openMasters() {
+    if (!moldInfo) return;
+    await work('Masters en siliconen mallen berekenen…', async () => {
+      const rows = computeMasters();
+      const colW = Math.max(...rows.map((r) => r.mm.size[0])) + 40;
+      const rowD = Math.max(...rows.map((r) => r.mm.size[1])) + 50;
+      const items = [];
+      const msh = (sh) => ({ mesh: sh.mesh({ tolerance: 0.2, angularTolerance: 0.3 }), edges: sh.meshEdges({ tolerance: 0.2, angularTolerance: 0.3 }) });
+      // onderdelen naast elkaar (X); per onderdeel van voor naar achter: gipsdeel, master + kader, siliconen mal
+      rows.forEach((r, i) => {
+        const x = i * colW, color = parts.find((q) => q.uid === r.uid)?.color || '#c8b89a';
+        items.push({ uid: r.uid, role: 'label', label: `${r.uid} ×${r.count} · open ${r.dir.label}`, labelAt: [-colW * 0.45, 0, 0], labelW: colW * 0.95, pos: [x, rowD * 0.75, 0] });
+        items.push({ uid: r.uid, role: 'gips', color, ...msh(r.mm.gipsUp), pos: [x, 0, 0] });
+        items.push({ uid: r.uid, role: 'master', color: '#7d8fa6', ...msh(r.mm.masterOnPlate), pos: [x, -rowD, 0] });
+        items.push({ uid: r.uid, role: 'kader', color: '#9a9a9a', opacity: 0.28, ...msh(r.mm.frame), pos: [x, -rowD, 0] });
+        items.push({ uid: r.uid, role: 'siliconen', color: '#ef9fb3', opacity: 0.9, ...msh(r.mm.silicone), pos: [x, -2 * rowD, 0] });
+      });
+      viewer.setMother(items);
+      viewer.setHidden(new Set(hiddenUids), new Set(hiddenRoles));
+      masterRows = rows.map((r) => ({ uid: r.uid, side: r.dir.label, ml: r.mm.silMl, size: r.mm.size.map(Math.round) }));
+      view = 'master';
+      viewer.fit({ min: [-colW / 2, -2.5 * rowD, 0], max: [(rows.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
+    });
+  }
+  function closeMasters() {
+    view = 'mal';
+    viewer.showMother(false);
+    if (moldOuter) viewer.fit(moldOuter);
+  }
+  function toggleUid(uid) { hiddenUids = hiddenUids.includes(uid) ? hiddenUids.filter((u) => u !== uid) : [...hiddenUids, uid]; }
+  function toggleRole(r) { hiddenRoles = hiddenRoles.includes(r) ? hiddenRoles.filter((u) => u !== r) : [...hiddenRoles, r]; }
+  $effect(() => { const h = new Set(hiddenUids), rr = new Set(hiddenRoles); untrack(() => viewer?.setHidden(h, rr)); });
+
   $effect(() => { viewer?.setExplode(explode); });
   $effect(() => { showZones; showMold; untrack(() => { if (viewer && variant) refreshVariant(false); }); });
   $effect(() => {
     if (!viewer) return;
+    const m = view === 'master';
+    viewer.showMother(m);
+    if (m) { viewer.showPieces(false); viewer.showVorm(false); viewer.setPlanes([], null); viewer.setZones([], null); return; }
     viewer.showPieces(showMold);
     viewer.showVorm(showVorm);
     viewer.setVormOpacity(moldInfo && showMold ? 0.35 : 1);
@@ -449,7 +507,7 @@
     await work('Exporteren…', async () => {
       const { seams } = cutsAndSeams();
       await exportZip({ pieces: moldPieces, variant, name: fileName || 'mal',
-        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall } : null,
+        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, rows: computeMasters() } : null,
         params: { bestand: fileName, assen: $state.snapshot(axes), naden: seams, mal: $state.snapshot(mold) } });
     });
   }
@@ -634,10 +692,11 @@
           <h2>4 · Stuklijst</h2>
           <p class="muted">{moldInfo.total} maldelen, {moldInfo.unique} unieke ({(moldInfo.ms / 1000).toFixed(1)} s). Klik om te markeren.</p>
           <table>
-            <thead><tr><th></th><th>Onderdeel</th><th>×</th><th>Maat (mm)</th><th>M/F</th><th title="Gietbaarheid in een open siliconen moedermal">Giet</th></tr></thead>
+            <thead><tr><th></th><th></th><th>Onderdeel</th><th>×</th><th>Maat (mm)</th><th>M/F</th><th title="Gietbaarheid in een open siliconen moedermal">Giet</th></tr></thead>
             <tbody>
               {#each parts as p}
                 <tr class:sel={selected === p.uid} onclick={() => selectPart(p.uid)}>
+                  <td><button class="eye" class:off={hiddenUids.includes(p.uid)} title="Tonen / verbergen" onclick={(e) => { e.stopPropagation(); toggleUid(p.uid); }}>{hiddenUids.includes(p.uid) ? '◌' : '👁'}</button></td>
                   <td><i style="background:{p.color}"></i></td><td>{p.uid}</td><td>{p.count}</td>
                   <td>{p.dims.join('×')}</td><td>{p.keys ? `${p.keys.m}/${p.keys.f}` : ''}</td>
                   <td>{#if p.cast}<span class="cast {p.cast.level}" title="vorm: {p.cast.text}{p.cast.lockText ? ', ' + p.cast.lockText : ''}; {p.cast.side} ({p.cast.dir}). Alle richtingen: {p.cast.all}"></span>{/if}</td>
@@ -665,6 +724,20 @@
             </div>
             <p class="muted">Per deel: de master op een bodemplaat (open gipsvlak tegen de bodem, in de beste richting) en een los kader dat rond de bodemplaat schuift. Het siliconenvolume staat in de stuklijst.</p>
           {/if}
+          {#if view === 'mal'}
+            <button onclick={openMasters}>Masters en siliconen mallen bekijken</button>
+          {:else}
+            <button onclick={closeMasters}>Terug naar de mal</button>
+            <table class="small">
+              <thead><tr><th></th><th>Onderdeel</th><th>open</th><th>kader (mm)</th><th>siliconen</th></tr></thead>
+              <tbody>
+                {#each masterRows as r}
+                  <tr><td><button class="eye" class:off={hiddenUids.includes(r.uid)} onclick={() => toggleUid(r.uid)}>{hiddenUids.includes(r.uid) ? '◌' : '👁'}</button></td><td>{r.uid}</td><td>{r.side}</td><td>{r.size.join('×')}</td><td>{r.ml} ml</td></tr>
+                {/each}
+              </tbody>
+            </table>
+            <p class="muted">Per rij: gipsdeel zoals gegoten (open gipsvlak boven) · master op bodemplaat met kader · siliconen mal (omgedraaid, holte boven).</p>
+          {/if}
           <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
         </section>
       {/if}
@@ -675,9 +748,13 @@
   <main>
     <div class="view" bind:this={viewEl}></div>
     <div class="toolbar">
-      <label><input type="checkbox" bind:checked={showVorm} /> vorm</label>
-      <label><input type="checkbox" bind:checked={showZones} /> zones</label>
-      {#if moldInfo}
+      {#if view !== 'master'}
+        <label><input type="checkbox" bind:checked={showVorm} /> vorm</label>
+        <label><input type="checkbox" bind:checked={showZones} /> zones</label>
+      {/if}
+      {#if view === 'master'}
+        {#each ROLES as [r, name]}<label><input type="checkbox" checked={!hiddenRoles.includes(r)} onchange={() => toggleRole(r)} /> {name}</label>{/each}
+      {:else if moldInfo}
         <label><input type="checkbox" bind:checked={showMold} /> maldelen</label>
         <label class="slider">uiteen <input type="range" min="0" max="80" bind:value={explode} /></label>
       {/if}

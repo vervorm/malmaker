@@ -67,3 +67,7 @@ p.small { font-size: 12px; }
 
 .cast { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
 .cast.ok { background: #30a46c; } .cast.licht { background: #f5a623; } .cast.zwaar { background: #e5484d; }
+
+button.eye { border: none; background: none; padding: 0 2px; font-size: 13px; line-height: 1; cursor: pointer; }
+button.eye.off { opacity: 0.45; }
+table.small { font-size: 12px; margin-top: 8px; }

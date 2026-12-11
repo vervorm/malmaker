@@ -127,5 +127,13 @@ export function motherMold(shape, dir, opts = {}) {
   const ix = px + cl, iy = py + cl, kh = base + H + sil;
   const frame = makeBox([-ix - wt, -iy - wt, 0], [ix + wt, iy + wt, kh]).cut(makeBox([-ix, -iy, -1], [ix, iy, kh + 1]));
   const silVol = (2 * px) * (2 * py) * (H + sil) - (opts.pieceVolume ?? 0);
-  return { masterOnPlate, frame, silMl: Math.round(silVol / 1000), size: [2 * (ix + wt), 2 * (iy + wt), kh] };
+  const out = { masterOnPlate, frame, silMl: Math.round(silVol / 1000), size: [2 * (ix + wt), 2 * (iy + wt), kh], H };
+  if (opts.preview) {
+    // siliconen mal: blok binnen het kader boven de bodem, min de master; omgedraaid (holte open naar boven)
+    const silicone = makeBox([-px, -py, base], [px, py, base + H + sil]).cut(m);
+    out.silicone = silicone.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H + sil]);
+    // gipsdeel zoals het gegoten wordt: open gipsvlak boven
+    out.gipsUp = m.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H]);
+  }
+  return out;
 }

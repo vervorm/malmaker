@@ -1,0 +1,26 @@
+import { createRequire } from 'node:module';
+const require = createRequire('/usr/local/lib/node_modules/');
+const { chromium } = require('playwright');
+const [file, counts, closed, out] = process.argv.slice(2);
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, acceptDownloads: true });
+const logs = []; page.on('pageerror', e => logs.push('PAGEERR ' + e.message)); page.on('console', m => { if (m.type() === 'error') logs.push(m.text()); });
+await page.goto('http://localhost:4173/'); await page.evaluate(() => localStorage.clear()); await page.reload();
+await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
+await page.setInputFiles('input[type=file] >> nth=0', file);
+await page.waitForSelector('.axis', { timeout: 60000 });
+const c = JSON.parse(counts || '[0,0,0]'); const axes = await page.$$('.axis');
+for (let a = 0; a < 3; a++) for (let k = 0; k < c[a]; k++) { const b = await axes[a].$$('.stepper button'); if (b[1]) await b[1].click(); }
+await page.waitForTimeout(1200);
+if (closed === 'closed') await page.click('text=gesloten + gietgat');
+await page.click('button.primary'); await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTimeout(800);
+let t = Date.now();
+await page.click('text=Masters en siliconen mallen bekijken');
+await page.waitForSelector('text=Terug naar de mal', { timeout: 240000 }); await page.waitForTimeout(1000);
+console.log('masters', Date.now() - t, 'ms');
+console.log(await page.$$eval('table.small tbody tr', trs => trs.map(t => t.textContent.trim().replace(/\s+/g, ' '))).then(r => r.join('\n')));
+await page.screenshot({ path: out + '-masters.png' });
+await page.click('table.small tbody tr >> nth=0 >> button.eye'); await page.click('text=kader'); await page.waitForTimeout(500);
+await page.screenshot({ path: out + '-masters2.png' });
+console.log(logs.join('\n'));
+await browser.close();
