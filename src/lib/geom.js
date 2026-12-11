@@ -486,7 +486,7 @@ function rib(origin, uDir, nDir, u0, L, w, h, draftDeg) {
   return s0.loftWith(s1);
 }
 function addRibs(pieces, X, Y, Z, outer, opts, log) {
-  const { tgWidth = 8, tgHeight = 4, tgDraft = 8, tgDist = 12, wall = 35, clearance = 0.3 } = opts;
+  const { tgWidth = 20, tgHeight = 5, tgDraft = 45, tgDist = 12, wall = 35, clearance = 0.3 } = opts;
   const L = Math.max(tgWidth, Math.min(wall - tgDist, opts.tgLen || wall - tgDist));
   const byCell = new Map();
   for (const p of pieces) { const k = `${p.layer},${p.i},${p.j}`; byCell.set(k, [...(byCell.get(k) || []), p]); }

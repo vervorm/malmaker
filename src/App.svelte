@@ -35,7 +35,7 @@
   const MOLD_DEFAULTS = {
     wall: 35, floor: 30, closed: false, lid: 25, rim: 10, pourD: 30, clearance: 0.3,
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
-    tongue: true, tgDist: 12, tgWidth: 8, tgHeight: 4, tgDraft: 8,
+    tongue: true, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 10, pourAt: null, pourDraft: 5, ledge: 8, lidAxis: 'auto',
   };

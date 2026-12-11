@@ -23,7 +23,7 @@ const EX = process.env.EXTRA ? JSON.parse(process.env.EXTRA) : [[], [], []];
 const seams = cfg.map((c, a) => G.seamsForAxis({ ...c, extra: EX[a] }));
 console.log('naden', JSON.stringify(seams));
 t = Date.now();
-const mold = G.buildMold(variant, { wall: 35, floor: 30, closed, lid: 25, rim: 10, lidLayer: false, pourD: 30, clearance: 0.3, seams, keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10, tongue: true, dovetail: false, chamfer: 10, ...(process.env.POUR ? { pourAt: JSON.parse(process.env.POUR) } : {}) });
+const mold = G.buildMold(variant, { wall: 35, floor: 30, closed, lid: 25, rim: 10, lidLayer: false, pourD: 30, clearance: 0.3, seams, keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10, tongue: true, tgWidth: 20, tgHeight: 5, tgDraft: 45, dovetail: false, chamfer: 10, ...(process.env.POUR ? { pourAt: JSON.parse(process.env.POUR) } : {}) });
 console.log('mal', mold.pieces.length, 'stukken in', mold.ms, 'ms');
 for (const p of G.partsList(mold.pieces)) console.log(' ', p.uid.padEnd(22), 'x' + p.count, p.dims.join('×'), Math.round(p.volume), p.keys ? JSON.stringify(p.keys) : '', p.shape ? '' : '');
 mold.lockLog.slice(0, 8).forEach(l => console.log('  lock:', l));
