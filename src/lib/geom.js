@@ -471,10 +471,12 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
         if (hi[t] - lo[t] < w + 6) { log.push(`${tag}: te smal voor een tand (${r1(hi[t] - lo[t])} mm)`); continue; }
         const q = [0, 0, 0]; q[axis] = pos; q[t] = r1((lo[t] + hi[t]) / 2);
         // M/F: bij lagen krijgt het onderste stuk de tand; vloer/binnen tegen wand: binnenstuk; anders tegen de klok
+        // M/F-regel (Steven): tand altijd 'rechts' (van buiten bekeken, dus tegen de klok rond het midden) en naar boven; groef volgt.
+        // Zo zijn alle hoeken en alle wanden van een ring hetzelfde blok, gedraaid.
         let sign = 1;
         if (axis !== 2) {
           if (inner(A) !== inner(B)) { if (inner(B)) sign = -1; }
-          else { const tg = [-(q[1] - cy), q[0] - cx]; if (tg[axis] < -1e-6) sign = -1; }
+          else { const c = [0, 0, 0]; c[axis] = pos; for (const a of o) c[a] = (lo[a] + hi[a]) / 2; const tg = [-(c[1] - cy), c[0] - cx]; if (tg[axis] < -1e-6) sign = -1; }
         }
         const [Mp, Fp] = sign > 0 ? [A, B] : [B, A];
         try {
