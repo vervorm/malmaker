@@ -554,10 +554,9 @@
             <label>Dekseldikte<input type="number" bind:value={mold.lid} /></label>
             <label>Gietgat Ø<input type="number" bind:value={mold.pourD} /></label>
             <label title="Lossing van de gietkraag: smaller naar onder">Hoek gietkraag (°)<input type="number" min="0" max="20" step="1" bind:value={mold.pourDraft} /></label>
-            <label title="Breedte van de richel in de eindwanden waarop de stroken rusten">Richel deksel<input type="number" min="0" step="1" bind:value={mold.ledge} /></label>
             <label>Stroken lopen langs<select bind:value={mold.lidAxis}><option value="auto">auto (kortste maat)</option><option value="x">X</option><option value="y">Y</option></select></label>
           </div>
-          <p class="muted">Het deksel bestaat uit gelijke stroken van wand tot wand, die op een rechte richel in de eindwanden rusten. Het gietgat is een conische gietkraag op de vorm (deel van de holte) die je na het gieten afsnijdt. Geen stop of nok nodig.</p>
+          <p class="muted">Het deksel ligt bovenop de mal: de wanden stoppen gelijk met de bovenkant van de vorm en het deksel bestaat uit stroken over de volle buitenmaat, vastgezet met tand-en-groef op de wanden. Het gietgat is een conische gietkraag op de vorm (deel van de holte) die je na het gieten afsnijdt. Geen stop of nok nodig.</p>
           <div class="pickbar">
             <span class="muted">Gietgat: {mold.pourAt ? `x ${mold.pourAt[0]}, y ${mold.pourAt[1]}` : ('automatisch (midden van de middelste strook)')}</span>
             <span>

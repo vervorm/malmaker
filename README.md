@@ -36,9 +36,9 @@ doormidden → stadionvorm).
 3. **Mal:** wanddikte, vloerdikte, open of gesloten.
    - Open: de opening loopt als **gietrand** recht omhoog door (standaard 10 mm), zodat het gips
      boven een afgeronde bovenrand niet tot 0 mm uitloopt.
-   - Gesloten: het deksel bestaat uit **stroken** van wand tot wand (boven de vorm), die op een
-     rechte richel in de twee eindwanden rusten. Middenstroken zijn herhaalstukken (één moedermal);
-     te smalle eindstroken worden met de buur samengevoegd. Het gietgat is een conische
+   - Gesloten: het deksel ligt **bovenop** de mal. De wanden stoppen gelijk met de bovenkant van de
+     vorm; het deksel is een aparte laag uit **stroken** over de volle buitenmaat, gedeeld op de naden
+     van de herhaalas en vastgezet met tand-en-groef op de wanden. Middenstroken zijn herhaalstukken. Het gietgat is een conische
      **gietkraag** op de vorm (deel van de holte), af te snijden na het gieten: geen stop, nok of sponning.
    - Locks: puzzelsleutels
    (afgeknotte kegel met lossing), M op het ene en F (met speling) op het andere stuk.

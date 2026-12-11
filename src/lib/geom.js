@@ -235,7 +235,7 @@ export function buildMold(vorm, opts) {
   const bb = bounds(vorm);
   const { wall, floor, closed, lid } = opts;
   const rim = !closed ? Math.max(0, opts.rim || 0) : 0;
-  const lidLayer = false; // deksel = stroken (zie onder)
+  const lidLayer = closed; // gesloten: deksel = aparte laag bovenop (stroken over de volle buitenmaat)
   const omin = [bb.min[0] - wall, bb.min[1] - wall, bb.min[2] - floor];
   const omax = [bb.max[0] + wall, bb.max[1] + wall, bb.max[2] + (closed ? lid : rim)];
   let cavity = vorm.clone();
@@ -290,18 +290,6 @@ export function buildMold(vorm, opts) {
   const layerNames = LAYER_NAMES(Z.length - 1, lidLayer);
 
   const extras = [];
-  // gesloten: dekselzone (boven de vorm) apart houden voor de stroken
-  let lidM = null, stripBox = null;
-  if (closed) {
-    const sL = Math.max(0, opts.ledge ?? 8);
-    const lo = [0, 0, bb.max[2]], hi = [0, 0, omax[2] + 1];
-    lo[stripAx] = bb.min[stripAx] - sL; hi[stripAx] = bb.max[stripAx] + sL; // rust op een richel in de eindwanden
-    lo[repAx] = bb.min[repAx]; hi[repAx] = bb.max[repAx];
-    stripBox = [lo, hi];
-    const box = makeBox(lo, hi);
-    lidM = M.clone().intersect(box);
-    M = M.cut(box);
-  }
   const pieces = [];
   for (let k = 0; k < Z.length - 1; k++) {
     for (let i = 0; i < X.length - 1; i++) {
@@ -312,7 +300,8 @@ export function buildMold(vorm, opts) {
         sols.forEach((s, n) => {
           const endX = i === 0 || i === X.length - 2, endY = j === 0 || j === Y.length - 2;
           let plan = endX && endY ? 'hoek' : endX || endY ? 'wand' : 'vloer';
-          if (plan === 'vloer' && k > 0) plan = (closed && k === Z.length - 2) ? 'plaat' : 'binnen';
+          if (plan === 'vloer' && k > 0) plan = 'binnen';
+          if (closed && k === Z.length - 2) plan = 'deksel';
           pieces.push({ shape: s, layer: k, layerName: layerNames[k], i, j, n, plan,
             cell: [[X[i], Y[j], Z[k]], [X[i + 1], Y[j + 1], Z[k + 1]]] });
         });
@@ -323,28 +312,33 @@ export function buildMold(vorm, opts) {
   // locks
   const lockLog = [];
   const keyOpts = { ...opts, outer: { min: omin, max: omax } };
-  if (opts.tongue) addRibs(pieces, X, Y, Z, { min: omin, max: omax }, opts, lockLog);
+  // tussen dekselcellen van dezelfde strook geen tand (die worden samengevoegd)
+  if (opts.tongue) addRibs(pieces, X, Y, Z, { min: omin, max: omax }, { ...opts, lidSkip: closed ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
   if (opts.keys) addKeys(pieces, vorm, X, Y, Z, keyOpts, lockLog);
   if (closed) {
-    const [lo, hi] = stripBox;
+    // dekselcellen met dezelfde index langs de herhaalas samenvoegen tot één strook
+    const lidK = Z.length - 2;
     const R = repAx === 0 ? X : Y;
-    let cuts = [lo[repAx], ...R.filter((v) => v > lo[repAx] + 0.5 && v < hi[repAx] - 0.5), hi[repAx]];
-    // te smalle eindstroken (< 20 mm) samenvoegen met de buur
-    const minW = 20;
-    if (cuts.length > 2 && cuts[1] - cuts[0] < minW) cuts.splice(1, 1);
-    if (cuts.length > 2 && cuts[cuts.length - 1] - cuts[cuts.length - 2] < minW) cuts.splice(cuts.length - 2, 1);
     const strips = [];
-    for (let n = 0; n < cuts.length - 1; n++) {
-      const a = [...lo], b = [...hi]; a[repAx] = cuts[n]; b[repAx] = cuts[n + 1];
-      for (const sol of solidsOf(lidM.clone().intersect(makeBox(a, b))).filter((q) => safeVol(q) > 50)) {
-        strips.push({ shape: sol, layer: Z.length - 1, layerName: 'deksel', i: -1, j: -1, n, plan: 'strook', cell: [a, b] });
-      }
+    for (let n = 0; n < R.length - 1; n++) {
+      const cells = pieces.filter((P) => P.layer === lidK && (repAx === 0 ? P.i : P.j) === n);
+      if (!cells.length) continue;
+      let sh = cells[0].shape;
+      for (const c of cells.slice(1)) sh = sh.fuse(c.shape);
+      try { sh = sh.simplify(); } catch {}
+      const a = [omin[0], omin[1], Z[lidK]], b = [omax[0], omax[1], Z[lidK + 1]]; a[repAx] = R[n]; b[repAx] = R[n + 1];
+      const km = cells.reduce((t, c) => ({ m: t.m + (c.keys?.m || 0), f: t.f + (c.keys?.f || 0) }), { m: 0, f: 0 });
+      strips.push({ shape: sh, layer: lidK, layerName: 'deksel', i: repAx === 0 ? n : -1, j: repAx === 1 ? n : -1, n, plan: 'strook', cell: [a, b], keys: km });
+      for (const c of cells) pieces.splice(pieces.indexOf(c), 1);
     }
     // losse stukken onder het deksel (vorm met bolle bovenkant): vastmaken aan de strook erboven
-    const top = Z.length - 2;
+    const top = Z.length - 3;
     for (let q = pieces.length - 1; q >= 0; q--) {
       const P = pieces[q];
-      if (P.layer !== top || (P.plan !== 'plaat' && P.plan !== 'binnen' && P.plan !== 'vloer')) continue;
+      if (P.layer !== top || (P.plan !== 'binnen' && P.plan !== 'vloer')) continue;
+      // enkel stukken die niet op een onderliggend stuk rusten: geen contact met de laag eronder
+      const zb = bounds(P.shape).min[2];
+      if (zb <= Z[top] + 0.5) continue;
       const pb = bounds(P.shape);
       let bestS = null, ov = 0;
       for (const St of strips) { const o = Math.min(pb.max[repAx], St.cell[1][repAx]) - Math.max(pb.min[repAx], St.cell[0][repAx]); if (o > ov) { ov = o; bestS = St; } }
@@ -356,7 +350,7 @@ export function buildMold(vorm, opts) {
       if (pour && [a[repAx], b[repAx]].some((v) => Math.abs(v - pour[repAx]) < opts.pourD / 2)) lockLog.push(`let op: gietkraag ligt op een strooknaad (${'xy'[repAx]} = ${pour[repAx]})`);
     }
     pieces.push(...strips);
-    lockLog.push(`deksel: ${strips.length} stroken langs ${'XY'[stripAx]}, richel ${opts.ledge ?? 8} mm`);
+    lockLog.push(`deksel: ${strips.length} stroken over de mal, langs ${'XY'[stripAx]}`);
   }
   let dovetails = [];
   if (opts.dovetail) dovetails = addDovetails(pieces, X, Y, Z, { min: omin, max: omax }, opts, lockLog);
@@ -503,6 +497,7 @@ function addRibs(pieces, X, Y, Z, outer, opts, log) {
     const nb = [[0, A.i + 1, A.j, A.layer, X[A.i + 1]], [1, A.i, A.j + 1, A.layer, Y[A.j + 1]], [2, A.i, A.j, A.layer + 1, Z[A.layer + 1]]];
     for (const [axis, i, j, k, pos] of nb) {
       for (const B of byCell.get(`${k},${i},${j}`) || []) {
+        if (opts.lidSkip && axis === opts.lidSkip.axis && A.layer === opts.lidSkip.k && B.layer === opts.lidSkip.k) continue;
         const fa = facesOnPlane(A.shape, axis, pos, 1), fb = facesOnPlane(B.shape, axis, pos, -1);
         if (!fa.length || !fb.length) continue;
         const o = [0, 1, 2].filter((v) => v !== axis);
