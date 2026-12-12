@@ -1,0 +1,16 @@
+import { createRequire } from 'node:module';
+const require = createRequire('/usr/local/lib/node_modules/');
+const { chromium } = require('playwright');
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+await page.goto('http://localhost:4173/');
+await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
+await page.setInputFiles('input[type=file] >> nth=0', process.argv[2]);
+await page.waitForSelector('.axis', { timeout: 60000 }); await page.waitForTimeout(800);
+await page.evaluate(() => { window.__seen = []; new MutationObserver(() => { const b = document.querySelector('.busy'); if (b) window.__seen.push(b.textContent); }).observe(document.body, { subtree: true, childList: true }); });
+await page.click('button.next');
+await page.waitForSelector('table', { timeout: 240000 });
+console.log('gezien:', await page.evaluate(() => [...new Set(window.__seen)]));
+await page.evaluate(() => { const m = document.querySelector('main'); const d = document.createElement('div'); d.className = document.querySelector('.view').className.replace('view','busy'); d.innerHTML = '<div class="card"><div class="spinner"></div><b>Maldelen en locks genereren…</b><span>Snijden, locks zetten en unieke delen zoeken. Dit duurt enkele seconden tot een halve minuut; de app reageert even niet.</span></div>'; m.appendChild(d); });
+await page.screenshot({ path: '/tmp/busy.png' });
+await browser.close();

@@ -65,6 +65,7 @@
   async function goStep(n) {
     if (n === step) return;
     if (step === 3 && view === 'master') closeMasters();
+    if (picking) cancelPick();   // naar een andere stap = klaar met punten/vlakken aanduiden
     step = n;
     // stap 1 = vlakken: maldelen weg, vlakken en zones terug; stap 2/3 = maldelen tonen
     showMold = n !== 1;
@@ -157,6 +158,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function work(label, fn) {
     busy = label; error = '';
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30)))); // zeker dat de melding getekend is vóór het rekenwerk
     await sleep(40);
     try { return await fn(); }
     catch (e) { console.error(e); error = `${label.replace('…', '')} mislukt: ${e?.message || e}`; }
@@ -384,6 +386,8 @@
     try {
       error = '';
       const { cuts, seams } = cutsAndSeams();
+      // snijvlakken gewijzigd: oude maldelen horen niet meer bij deze variant
+      if (markStale && moldPieces.length) clearMold();
       variant = G.makeVariant(base, cuts);
       gapWarn = {};
       for (const c of cuts) if (c.kind === 'dup') { const d = G.sectionDiff(base, c.axis, c.a, c.b); if (d > 0.01) gapWarn[`${c.axis}:${c.a}`] = Math.round(d * 100); }
@@ -737,6 +741,7 @@
           <p class="muted">Tand met ronde kop en schuine flanken, in de losrichting, open aan de buitenkant (het open gipsvlak) en stoppend op 'afstand tot holte' van de vorm: de tand komt nooit in de holte. Losrichting: wand- en hoekstukken buitenkant open, vloer onderkant open, deksel bovenkant open. De gietbaarheidscheck kijkt naar de vorm; tand en groef pelt de siliconen los.</p>
         {/if}
         <label class="row small">Speling<input type="number" step="0.05" bind:value={mold.clearance} /></label>
+        {#if busy}<p class="busyline"><span class="spinner dark"></span>{busy}</p>{/if}
         <button class="primary" disabled={!!busy} onclick={generate}>{moldInfo ? 'Maldelen opnieuw genereren' : 'Maldelen genereren'}</button>
         {#if moldStale}<p class="warn">De variant is gewijzigd; genereer de maldelen opnieuw.</p>{/if}
       </section>
@@ -819,6 +824,6 @@
       {/if}
       {#if selected}<span class="tag">{selected}</span>{/if}
     </div>
-    {#if busy}<div class="busy"><div class="spinner"></div>{busy}</div>{/if}
+    {#if busy}<div class="busy"><div class="card"><div class="spinner"></div><b>{busy}</b>{#if busy.startsWith('Maldelen')}<span>Snijden, locks zetten en unieke delen zoeken. Dit duurt enkele seconden tot een halve minuut; de app reageert even niet.</span>{:else if busy.startsWith('Masters')}<span>Masters en siliconen mallen per uniek deel berekenen…</span>{/if}</div></div>{/if}
   </main>
 </div>

@@ -42,7 +42,13 @@ main { position: relative; overflow: hidden; }
 .toolbar { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 14px; align-items: center; background: rgba(251,250,247,.92); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
 .toolbar label { flex-direction: row; align-items: center; gap: 5px; color: var(--ink); }
 .tag { background: #ffb224; color: #3a2800; padding: 2px 8px; border-radius: 10px; font-weight: 600; }
-.busy { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 8px 14px; border-radius: 20px; display: flex; gap: 10px; align-items: center; }
+.busy { position: absolute; inset: 0; background: rgba(244,243,239,.72); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; z-index: 5; }
+.busy .card { background: var(--ink); color: #fff; padding: 22px 28px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 360px; text-align: center; box-shadow: 0 10px 40px #0003; }
+.busy .card b { font-size: 16px; }
+.busy .card span { font-size: 12px; color: #fffc; }
+.busy .spinner { width: 34px; height: 34px; border-width: 4px; }
+.busyline { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--acc); }
+.spinner.dark { border-color: #0002; border-top-color: var(--acc); }
 .spinner { width: 14px; height: 14px; border: 2px solid #fff6; border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .ptbtn { padding: 5px 8px; font-size: 12px; white-space: nowrap; }
@@ -78,3 +84,4 @@ table.small { font-size: 12px; margin-top: 8px; }
 .steps button.on { background: var(--ink); color: #fff; }
 .steps button.on b { background: #fff; color: var(--ink); }
 button.next { width: 100%; margin-top: 12px; padding: 10px; font-weight: 600; }
+.spinner.dark { display: inline-block; width: 14px; height: 14px; }
