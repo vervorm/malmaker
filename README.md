@@ -126,3 +126,4 @@ De rechte zones (zone kiezen, zoneband in 3D, uitlijning/naadverschuiving) zijn 
 
 - Gesloten mal (12 dec): het dak (dekselstroken) draagt de tand, de bovenste wanden de groef.
 - Gietgat (12 dec): keuze "midden van een strook" (standaard) of "midden van de mal". Valt het midden op een strooknaad, dan krijgt elke strook een half gat; de gietstop overspant beide.
+- Gietgat = trechter (12 dec): "Diameter onderaan" (onderkant deksel) + "Hoek trechter"; gietstop volgt de trechter. "Zo groot mogelijk" geschrapt; de app toont de bovendiameter en waarschuwt als de strook zou breken. Let op: de trechter is een ondersnijding voor de gietstrook (open bovenkant).

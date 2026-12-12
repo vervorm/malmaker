@@ -38,7 +38,7 @@
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
     tongue: true, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
-    chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourMax: false, pourRim: 8, pourClearance: 0.5, stopCollar: 8,
+    chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
     motherExport: true, motherSil: 8, motherBase: 3, motherWall: 2.4,
   };
   // ---------- instellingen bewaren (browser) ----------
@@ -705,11 +705,12 @@
             {#if moldInfo?.pour?.split}<p class="muted small">Verdeeld over 2 stroken (elk een half gat).</p>{/if}
             {#if picking && pickMsg.startsWith('Klik op de bovenkant')}<p class="pickmsg">{pickMsg}{#if hoverSnap}<br /><b>{hoverSnap}</b>{/if} <button class="ghost" onclick={cancelPick}>Stop</button></p>{/if}
             <div class="grid2">
-              <label>Diameter (mm)<input type="number" bind:value={mold.pourD} disabled={mold.pourMax} /></label>
+              <label title="Diameter onderaan (onderkant deksel); naar boven breder">Diameter onderaan (mm)<input type="number" bind:value={mold.pourD} /></label>
+              <label title="Trechter: naar boven breder">Hoek trechter (°)<input type="number" min="0" max="30" step="1" bind:value={mold.pourDraft} /></label>
               <label title="Minimale rand gips naast het gat in de gietstrook">Min. rand (mm)<input type="number" min="2" step="1" bind:value={mold.pourRim} /></label>
             </div>
-            <label class="row small"><input type="checkbox" bind:checked={mold.pourMax} /> Zo groot mogelijk (strook blijft heel){#if moldInfo?.pour} · Ø{moldInfo.pour.d}, max Ø{moldInfo.pour.dMax}{/if}</label>
-            {#if moldInfo?.pour && !mold.pourMax && mold.pourD > moldInfo.pour.dMax}<p class="warn">Ø{mold.pourD} is te groot: max Ø{moldInfo.pour.dMax} mm, anders breekt het deksel in twee.</p>{/if}
+            {#if moldInfo?.pour}<p class="muted small">Boven Ø{moldInfo.pour.dTop} mm (max Ø{moldInfo.pour.dMax})</p>{/if}
+            {#if moldInfo?.pour && moldInfo.pour.dTop > moldInfo.pour.dMax}<p class="warn">Gietgat boven Ø{moldInfo.pour.dTop} is te groot: max Ø{moldInfo.pour.dMax} mm, anders breekt het deksel in twee.</p>{/if}
             <h4>Gietstop</h4>
             <div class="grid2">
               <label title="Speling rondom tussen gietstop en gietgat">Speling (mm)<input type="number" min="0" step="0.1" bind:value={mold.pourClearance} /></label>

@@ -315,27 +315,30 @@ export function buildMold(vorm, opts) {
     // hoogte van de vorm onder het gietgat (smalle kolom snijden)
     let z0 = bb.max[2];
     try { const col = vorm.clone().intersect(makeBox([pour[0] - 1, pour[1] - 1, bb.min[2] - 1], [pour[0] + 1, pour[1] + 1, bb.max[2] + 1])); z0 = bounds(col).max[2]; } catch {}
-    // recht gietgat: een kegel in het deksel is ofwel niet gietbaar (breder boven) ofwel krijg je de stop er niet in (smaller boven)
-    const tanA = 0;
-    // grootst mogelijk gietgat: de gietstrook mag niet in twee breken (min. 'pourRim' mm rand)
+    // gietgat = trechter: 'pourD' is de diameter onderaan (onderkant deksel), naar boven breder volgens 'pourDraft'
+    const tanA = Math.tan(Math.max(0, opts.pourDraft ?? 5) * Math.PI / 180);
+    const zb = bb.max[2];                       // onderkant deksel = bovenkant wanden
+    const d = opts.pourD;
+    const rB = d / 2;
+    const rAt = (z) => rB + (z - zb) * tanA;
+    // gietstrook mag niet in twee breken: bovenste diameter + 'pourRim' rand moet in de strook(en) passen
     const inner = opts.seams[repAx].filter((v) => v > bb.min[repAx] + 0.5 && v < bb.max[repAx] - 0.5);
     const onSeam = inner.some((v) => Math.abs(v - pour[repAx]) < 0.5);
     const sa = Math.max(omin[repAx], ...inner.filter((v) => v < pour[repAx] - 0.5));
     const sb = Math.min(omax[repAx], ...inner.filter((v) => v > pour[repAx] + 0.5));
     const rim = Math.max(2, opts.pourRim ?? 8);
+    const dTop = r1(2 * rAt(zTop));
     const dMax = Math.max(6, Math.floor(2 * (Math.min(pour[repAx] - sa, sb - pour[repAx]) - rim)));
-    const d = opts.pourMax ? dMax : opts.pourD;
-    pourInfo = { d, dMax, strip: [sa, sb], axis: repAx, split: onSeam };
-    if (d > dMax) lockLog0.push(`let op: gietgat Ø${d} is groter dan Ø${dMax}; de gietstrook breekt in twee`);
-    const rTop = d / 2, h = zTop + 1 - (z0 - 2);
-    const rBot = Math.max(3, rTop - h * tanA);
-    cavity = cavity.fuse(frustum(rBot, rTop + tanA, h, [pour[0], pour[1], z0 - 2]));
-    // gietstop: zelfde kegel door het deksel, rondom 'speling' kleiner, met kraag bovenop
+    pourInfo = { d, dTop, dMax, strip: [sa, sb], axis: repAx, split: onSeam };
+    if (dTop > dMax) lockLog0.push(`let op: gietgat boven Ø${dTop} is groter dan Ø${dMax}; de gietstrook breekt in twee`);
+    // kraag in de holte: van net onder de top van de vorm tot boven de mal (recht onder de deksel, trechter erin)
+    const zk = z0 - 2;
+    cavity = cavity.fuse(makeCylinder(rB, zb - zk + 0.01, [pour[0], pour[1], zk]));
+    cavity = cavity.fuse(frustum(rB, rAt(zTop + 1), zTop + 1 - zb, [pour[0], pour[1], zb]));
+    // gietstop: zelfde trechter, rondom 'speling' kleiner, met kraag bovenop
     const cl = Math.max(0, opts.pourClearance ?? 0.5);
-    const rAt = (z) => rBot + (z - (z0 - 2)) * tanA;
-    const zb = bb.max[2];
-    const collarR = rTop + Math.max(3, opts.stopCollar ?? 8);
-    const stop = frustum(Math.max(1, rAt(zb) - cl), rAt(zTop) - cl, zTop - zb, [pour[0], pour[1], zb])
+    const collarR = rAt(zTop) + Math.max(3, opts.stopCollar ?? 8);
+    const stop = frustum(Math.max(1, rB - cl), rAt(zTop) - cl, zTop - zb, [pour[0], pour[1], zb])
       .fuse(makeCylinder(collarR, 5, [pour[0], pour[1], zTop]));
     stopPart = { name: 'gietstop', type: 'stop', shape: stop, layer: 99, cell: null };
   }
