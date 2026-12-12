@@ -501,11 +501,21 @@
         items.push({ uid: r.uid, role: 'kader', color: '#9a9a9a', opacity: 0.28, ...msh(r.mm.frame), pos: [x, -rowD, 0] });
         items.push({ uid: r.uid, role: 'siliconen', color: '#ef9fb3', opacity: 0.9, ...msh(r.mm.silicone), pos: [x, -2 * rowD, 0] });
       });
+      // printdelen zonder siliconen mal (gietstop, trechterkern): rechts erbij, in de rij van de masters
+      const prints = G.partsList(moldPieces).filter((q) => q.type === 'stop' || q.type === 'kern');
+      prints.forEach((p, k) => {
+        const x = (rows.length + k) * colW, bb = G.bounds(p.shape);
+        const c = [0, 1].map((a) => (bb.min[a] + bb.max[a]) / 2);
+        const sh = p.shape.clone().translate([-c[0], -c[1], -bb.min[2]]);
+        items.push({ uid: p.uid, role: 'label', label: `${p.uid} ×${p.count} · direct printen`, labelAt: [-colW * 0.45, 0, 0], labelW: colW * 0.95, pos: [x, rowD * 0.75, 0] });
+        items.push({ uid: p.uid, role: 'master', color: p.type === 'kern' ? '#d08a3c' : '#5f8f6f', ...msh(sh), pos: [x, -rowD, 0] });
+      });
       viewer.setMother(items);
       viewer.setHidden(new Set(hiddenUids), new Set(hiddenRoles));
-      masterRows = rows.map((r) => ({ uid: r.uid, side: r.dir.label, ml: r.mm.silMl, size: r.mm.size.map(Math.round) }));
+      masterRows = [...rows.map((r) => ({ uid: r.uid, side: r.dir.label, ml: r.mm.silMl, size: r.mm.size.map(Math.round) })),
+        ...prints.map((p) => ({ uid: p.uid, side: 'print', ml: '–', size: p.dims.map(Math.round) }))];
       view = 'master';
-      viewer.fit({ min: [-colW / 2, -2.5 * rowD, 0], max: [(rows.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
+      viewer.fit({ min: [-colW / 2, -2.5 * rowD, 0], max: [(rows.length + prints.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
     });
   }
   function closeMasters() {
@@ -788,7 +798,7 @@
               <thead><tr><th></th><th>Onderdeel</th><th>open</th><th>kader (mm)</th><th>siliconen</th></tr></thead>
               <tbody>
                 {#each masterRows as r}
-                  <tr><td><button class="eye" class:off={hiddenUids.includes(r.uid)} onclick={() => toggleUid(r.uid)}>{hiddenUids.includes(r.uid) ? '◌' : '👁'}</button></td><td>{r.uid}</td><td>{r.side}</td><td>{r.size.join('×')}</td><td>{r.ml} ml</td></tr>
+                  <tr><td><button class="eye" class:off={hiddenUids.includes(r.uid)} onclick={() => toggleUid(r.uid)}>{hiddenUids.includes(r.uid) ? '◌' : '👁'}</button></td><td>{r.uid}</td><td>{r.side}</td><td>{r.size.join('×')}</td><td>{r.ml === '–' ? '–' : r.ml + ' ml'}</td></tr>
                 {/each}
               </tbody>
             </table>

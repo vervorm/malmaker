@@ -21,7 +21,7 @@ await page.click('button:has-text("Masters en siliconen mallen berekenen")'); aw
 // alleen de gietstrook tonen
 const rows = await page.$$eval('table.small tbody tr', trs => trs.map(t => t.children[1].textContent));
 const eyes = await page.$$('table.small tbody tr .eye');
-for (let i = 0; i < rows.length; i++) if (!rows[i].includes('gietstrook')) await eyes[i].click();
+for (let i = 0; i < rows.length; i++) if (!/gietstrook|kern|stop/.test(rows[i])) await eyes[i].click();
 await page.waitForTimeout(800);
 await page.screenshot({ path: '/tmp/kern-master.png' });
 console.log(logs.join('\n'));
