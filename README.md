@@ -141,3 +141,7 @@ Bestaat de ondervloer enkel uit delen met 3M+1F (vloer gesneden door snijvlakken
 
 ## Siliconen
 In stap 3 rekent de kolom ml live mee met "per mal" en de moedermal-instellingen (schatting uit de bounding box, gelijk aan de berekende waarde voor rechthoekige delen); onderaan het totaal.
+
+## Online (GitHub Pages)
+https://vervorm.github.io/malmaker/ wordt bij elke push naar main automatisch gebouwd (.github/workflows/pages.yml).
+Eenmalig nodig: Settings → Pages → Source: "GitHub Actions".

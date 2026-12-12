@@ -16,6 +16,7 @@ const stripWasmRef = {
 };
 
 export default defineConfig(({ mode }) => ({
+  base: './', // relatief: werkt ook onder vervorm.github.io/malmaker/
   plugins: [stripWasmRef, svelte(), ...(mode === 'single' ? [viteSingleFile()] : [])],
   optimizeDeps: { exclude: ['replicad-opencascadejs'] },
   build: {
