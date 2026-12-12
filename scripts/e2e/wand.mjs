@@ -13,6 +13,7 @@ await page.click('.steps button >> nth=1'); await page.click('.topact button.pri
 await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 240000 });
 await page.click('.steps button >> nth=2'); await page.waitForTimeout(800);
 await page.setInputFiles('input[accept="image/png,image/jpeg"]', process.argv[4]); await page.waitForTimeout(800);
+await page.setInputFiles('input[accept="image/png,image/jpeg"]', process.argv[4]); await page.waitForTimeout(800);
 await page.click('button:has-text("Wand aanduiden")');
 // schermpositie van het midden van een driehoek in het holtevlak (normaal ≈ -pull) van een stuk met uid
 async function clickWall(uid) {

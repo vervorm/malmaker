@@ -151,7 +151,7 @@ Stap 3, kaart Patroonplaten:
 - "+ patroon": laad een of meer hoogtekaarten (PNG/JPG, wit = hoog op de klei). Per patroon: naam, diepte, "passend" (beeld precies over de plaat) of herhalen met een breedte (mm).
 - "Wand aanduiden": klik in de 3D-mal op een wand aan de holtekant (plat, rechthoekig, raakt de vorm). Meteen verschijnt B × H (mm) = het zichtbare patroonvlak op de klei; stem je PNG daarop af. Kies per wand het patroon. Eén wand per uniek maldeel.
 - Het beeld staat op de klei zoals je het tekent: boven = boven (vloer: boven = +Y), van buiten bekeken.
-- De master krijgt op die wand een verhoging met achtersnede, de siliconen mal dus een uitsparing; de geprinte plaat (`<deel>-patroonplaat-x<n>.stl`) klikt erin.
+- De master krijgt op die wand een verhoging met achtersnede, de siliconen mal dus een uitsparing. Per aangeduide wand exporteert de app een plaat voor elk toegevoegd patroon (`<deel>-patroonplaat-<patroon>-x<n>.stl`) plus een vlakke `<deel>-patroonplaat-blanco-x<n>.stl` voor gladde wanden. Patroon "blanco" in de tabel = uitsparing met vlakke plaat.
 - Instellingen: Plaatdikte, Rand, Speling plaat (rondom kleiner dan de uitsparing), Achtersnede.
 
 ## Herladen

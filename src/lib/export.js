@@ -20,9 +20,13 @@ export async function exportZip({ pieces, variant, name, params, mother = null }
       files[`moedermal/${p.uid}-bodem-met-master.stl`] = await bytes(mm.masterOnPlate.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
       if (mm.silicone) files[`moedermal/${p.uid}-siliconen-ter-controle.stl`] = await bytes(mm.silicone.blobSTL({ binary: true, tolerance: 0.1, angularTolerance: 0.3 }));
       files[`moedermal/${p.uid}-kaderhelft-x2.stl`] = await bytes(mm.frame.clone().translate([0, 0, -mm.base]).blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
-      if (mm.pattern && mother.plate) {
-        const pm = mother.plate(mm.pattern);
-        if (pm) files[`moedermal/${p.uid}-patroonplaat-x${mm.pattern.at.length}.stl`] = meshSTL(pm);
+      if (mm.pattern && mother.plates) {
+        const safe = (t) => String(t).trim().replace(/[^\w.-]+/g, '_') || 'patroon';
+        const used = new Set();
+        for (const q of mother.plates(mm.pattern)) {
+          let n = safe(q.name); while (used.has(n)) n += '_'; used.add(n);
+          if (q.mesh) files[`moedermal/${p.uid}-patroonplaat-${n}-x${mm.pattern.at.length}.stl`] = meshSTL(q.mesh);
+        }
       }
       extra = [r.best.label, mm.silMl];
     }

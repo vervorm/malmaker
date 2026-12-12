@@ -552,9 +552,15 @@
     showFaceMarks();
   }
   function removeWall(uid) { const c = { ...patFaces }; delete c[uid]; patFaces = c; showFaceMarks(); }
-  function plateMesh(pt) {
-    const P = patById(pt.patId);
-    return P ? patternPlate(pt.W, pt.D, P.hm, { base: pt.thick, depth: P.depth, tileW: P.tile, fit: P.fit, undercut: pt.undercut || 0, rDir: pt.rDir, upDir: pt.upDir }) : null;
+  const FLAT = { w: 2, h: 2, v: new Float32Array(4) };
+  // plaat met patroon patId (null/onbekend = blanco, vlak gelijk met de wand)
+  function plateMesh(pt, patId = pt.patId) {
+    const P = patById(patId);
+    return patternPlate(pt.W, pt.D, P ? P.hm : FLAT, { base: pt.thick, depth: P ? P.depth : 0, tileW: P ? P.tile : 40, fit: P ? P.fit : true, undercut: pt.undercut || 0, rDir: pt.rDir, upDir: pt.upDir, res: P ? undefined : Math.max(pt.W, pt.D) });
+  }
+  // alle platen voor een wand: elk toegevoegd patroon + 1 blanco
+  function allPlates(pt) {
+    return [...patterns.map((q) => ({ name: q.name || `patroon-${q.id}`, mesh: plateMesh(pt, q.id) })), { name: 'blanco', mesh: plateMesh(pt, null) }];
   }
   const fmt = (v) => (Math.round(v * 10) / 10).toString().replace('.', ',');
   function copiesOf(uid) { return Math.max(1, Math.round(mold.motherCopiesBy?.[uid] || 1)); }
@@ -563,7 +569,7 @@
     const e = motherEstimate(p.dims, p.pull, p.volume, copiesOf(p.uid), { sil: mold.motherSil, wall: mold.motherWall, flange: mold.motherFlange, base: mold.motherBase });
     return { side: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s)?.label, size: e.size.map(Math.round), ml: e.silMl };
   }
-  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), JSON.stringify(Object.entries(patFaces).map(([u, f]) => [u, f.desc, !!patById(f.patId)])), mold.patThick, mold.patMargin, mold.patClear, mold.patUnder].join('|'); }
+  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), JSON.stringify(Object.entries(patFaces).map(([u, f]) => [u, f.desc])), mold.patThick, mold.patMargin, mold.patClear, mold.patUnder].join('|'); }
   function computeMasters() {
     const key = motherKey();
     if (masterCache?.key === key) return masterCache.rows;
@@ -571,7 +577,7 @@
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
       const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
       const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: copiesOf(p.uid), pieceVolume: p.volume, preview: true,
-        pattern: patFaces[p.uid] && patById(patFaces[p.uid].patId) ? { desc: patFaces[p.uid].desc, patId: patFaces[p.uid].patId, margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear, undercut: mold.patUnder } : null });
+        pattern: patFaces[p.uid] ? { desc: patFaces[p.uid].desc, patId: patFaces[p.uid].patId, margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear, undercut: mold.patUnder } : null });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
     masterCache = { key, rows };
@@ -584,7 +590,7 @@
       const colW = Math.max(...rows.map((r) => r.mm.size[0])) + 40;
       const rowD = Math.max(...rows.map((r) => r.mm.size[1])) + 50;
       const items = [];
-      let hasPlates = false;
+      let hasPlates = false, lowY = 0;
       const msh = (sh) => ({ mesh: sh.mesh({ tolerance: 0.2, angularTolerance: 0.3 }), edges: sh.meshEdges({ tolerance: 0.2, angularTolerance: 0.3 }) });
       // onderdelen naast elkaar (X); per onderdeel van voor naar achter: gipsdeel, master + kader, siliconen mal
       rows.forEach((r, i) => {
@@ -600,8 +606,10 @@
         const pm = pt?.on ? plateMesh(pt) : null;
         if (pm) {
           for (const o of pt.at) items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: translateMesh(pm, [pt.cx + o[0], -(pt.cy + o[1]), pt.top - pt.z - pt.thick]), pos: [x, -2 * rowD, 0] });
-          // en los ernaast (rij eronder), patroon naar boven
-          items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: pm, pos: [x, -3 * rowD + rowD * 0.3, 0] });
+          // alle platen los eronder (elk patroon + blanco), reliëf naar boven
+          const ps = allPlates(pt);
+          lowY = Math.min(lowY, -3 * rowD + rowD * 0.3 - (ps.length - 1) * (pt.D + 2 * (pt.undercut || 0) + 6) - pt.D / 2);
+          ps.forEach((q, k) => items.push({ uid: r.uid, role: 'patroon', color: q.name === 'blanco' ? '#cfc6b4' : '#e0b04a', mesh: q.mesh, pos: [x, -3 * rowD + rowD * 0.3 - k * (pt.D + 2 * (pt.undercut || 0) + 6), 0] }));
           hasPlates = true;
         }
       });
@@ -619,7 +627,7 @@
       masterRows = [...rows.map((r) => ({ uid: r.uid, side: r.dir.label, ml: r.mm.silMl, size: r.mm.size.map(Math.round) })),
         ...prints.map((p) => ({ uid: p.uid, side: 'print', ml: '–', size: p.dims.map(Math.round) }))];
       view = 'master';
-      viewer.fit({ min: [-colW / 2, (hasPlates ? -3.2 : -2.5) * rowD, 0], max: [(rows.length + prints.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
+      viewer.fit({ min: [-colW / 2, hasPlates ? Math.min(-3.2 * rowD, lowY) : -2.5 * rowD, 0], max: [(rows.length + prints.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
     });
   }
   function closeMasters() {
@@ -647,7 +655,7 @@
     await work('Exporteren…', async () => {
       const { seams } = cutsAndSeams();
       await exportZip({ pieces: moldPieces, variant, name: fileName || 'mal',
-        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copiesBy: $state.snapshot(mold.motherCopiesBy), plate: plateMesh, rows: computeMasters() } : null,
+        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copiesBy: $state.snapshot(mold.motherCopiesBy), plates: allPlates, rows: computeMasters() } : null,
         params: { bestand: fileName, assen: $state.snapshot(axes), naden: seams, mal: $state.snapshot(mold) } });
     });
   }
@@ -918,7 +926,7 @@
                   {#each Object.entries(patFaces) as [uid, f]}
                     <tr><td>{uid}</td><td><b>{fmt(f.w)} × {fmt(f.h)}</b></td>
                       <td><select value={f.patId ?? ''} onchange={(e) => { patFaces = { ...patFaces, [uid]: { ...f, patId: Number(e.currentTarget.value) || null } }; }}>
-                        <option value="">–</option>
+                        <option value="">blanco</option>
                         {#each patterns as q}<option value={q.id}>{q.name}</option>{/each}
                       </select></td>
                       <td><button class="ghost small" onclick={() => removeWall(uid)}>✕</button></td></tr>
