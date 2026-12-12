@@ -123,3 +123,5 @@ Herhalen per as:
 
 ## Zones geschrapt (12 dec)
 De rechte zones (zone kiezen, zoneband in 3D, uitlijning/naadverschuiving) zijn uit de app gehaald op vraag van Steven. Het voorstel-menu per as geeft nu enkel snijvlakken ("+ vlak … (wand loopt hier recht)"). Intern controleert de app nog of een snijvlak loodrecht door een rechte wand gaat (waarschuwing bij het vlak).
+
+- Gesloten mal (12 dec): het dak (dekselstroken) draagt de tand, de bovenste wanden de groef.

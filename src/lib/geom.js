@@ -533,6 +533,8 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
         // M/F-regel (Steven): tand altijd 'rechts' (van buiten bekeken, dus tegen de klok rond het midden) en naar boven; groef volgt.
         // Zo zijn alle hoeken en alle wanden van een ring hetzelfde blok, gedraaid.
         let sign = 1;
+        // gesloten mal (Steven 12 dec): het dak (dekselstroken) draagt de tand, de wanden de groef
+        if (axis === 2 && opts.lidSkip && B.layer === opts.lidSkip.k) sign = -1;
         if (axis !== 2) {
           if (inner(A) !== inner(B)) { if (inner(B)) sign = -1; }
           else { const c = [0, 0, 0]; c[axis] = pos; for (const a of o) c[a] = (lo[a] + hi[a]) / 2; const tg = [-(c[1] - cy), c[0] - cx]; if (tg[axis] < -1e-6) sign = -1; }

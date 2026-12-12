@@ -15,6 +15,7 @@ const c = JSON.parse(counts || '[0,0,0]');
 const axes = await page.$$('.axis');
 for (let a = 0; a < 3; a++) for (let k = 0; k < c[a]; k++) { const b = await axes[a].$$('.stepper button'); if (b[1]) await b[1].click(); }
 await page.waitForTimeout(1200);
+await page.click('.steps button >> nth=1'); await page.waitForTimeout(500);
 if (closed === 'closed') await page.click('text=gesloten + gietgat');
 await page.click('button.primary');
 await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTimeout(800);
@@ -23,7 +24,7 @@ console.log(rows.join('\n'));
 const target = rows.findIndex(r => r.includes('licht') || r.includes('zwaar'));
 await page.click(`tbody tr >> nth=${Math.max(0, target)}`); await page.waitForTimeout(800);
 await page.fill('input[type=range]', '25'); await page.dispatchEvent('input[type=range]', 'input'); await page.waitForTimeout(500);
-await page.click('.toolbar label >> nth=0'); await page.waitForTimeout(500);
+await page.click('.toolbar label >> nth=0'); await page.click('tbody tr >> text=boven-hoek').catch(()=>{}); await page.waitForTimeout(500);
 console.log('info:', await page.$eval('section .selinfo', e => e.textContent).catch(() => '-'));
 await page.screenshot({ path: out + '-cast.png' });
 const dl = page.waitForEvent('download', { timeout: 300000 }); await page.click('text=Exporteer STL'); const d = await dl; await d.saveAs(out + '.zip');
