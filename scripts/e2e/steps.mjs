@@ -21,7 +21,7 @@ if (gp[1]) await gp[1].click();
 await page.waitForTimeout(2500);
 console.log('gap:', await page.$$eval('.axis >> nth=0 >> .gap', g => g.map(x => x.textContent)));
 await page.screenshot({ path: '/tmp/st1.png' });
-await page.click('button.next');
+await page.click('button.next'); await page.waitForTimeout(1500); console.log('tabel na tab:', await page.$$eval('tbody tr', t => t.length)); await page.click('button.primary');
 await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTimeout(800);
 await page.fill('input[type=range]', '25'); await page.dispatchEvent('input[type=range]', 'input'); await page.waitForTimeout(500);
 console.log(await page.$eval('aside section p.muted', e => e.textContent));

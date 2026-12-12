@@ -115,7 +115,7 @@ doormidden → stadionvorm).
 - De masters en siliconen mallen volgen de vaste losrichting.
 
 ## Drie stappen (12 dec)
-De app werkt in drie stappen, bovenaan aan te klikken: **1 Vlakken** (vorm, snijvlakken, herhaling) → **2 Maldelen** (malinstellingen, maldelen worden automatisch gemaakt, stuklijst, export) → **3 Moedermallen** (masters en siliconen mallen per uniek deel, export).
+De app werkt in drie stappen, bovenaan aan te klikken: **1 Vlakken** (vorm, snijvlakken, herhaling) → **2 Maldelen** (malinstellingen nakijken, dan op "Maldelen genereren" klikken; stuklijst, export) → **3 Moedermallen** (masters en siliconen mallen per uniek deel, export).
 
 Herhalen per as:
 - **Eén snijvlak**: raster en teller werken op dat vlak; er wordt een recht stuk van n × raster ingevoegd.

@@ -70,7 +70,6 @@
     // stap 1 = vlakken: maldelen weg, vlakken en zones terug; stap 2/3 = maldelen tonen
     showMold = n !== 1;
     if (variant) refreshVariant(false);
-    if (n === 2 && hasBase && (!moldInfo || moldStale)) await generate();
     if (n === 3) await openMasters();
   }
   let hiddenUids = $state([]);
@@ -663,7 +662,7 @@
           </div>
         {/each}
         <button class="ghost" onclick={exportVariant}>Variant als STEP</button>
-        <button class="next" onclick={() => goStep(2)}>Volgende: maldelen maken →</button>
+        <button class="next" onclick={() => goStep(2)}>Volgende: malinstellingen →</button>
       </section>
       {/if}
 
