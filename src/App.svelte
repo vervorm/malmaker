@@ -621,7 +621,7 @@
   <aside>
     <header>
       <h1>Malmaker</h1>
-      <p>Van STEP-vorm naar modulaire gipsmaldelen</p>
+      <p>Van STEP-vorm naar modulaire gipsmaldelen <span class="ver">{__APP_VERSION__}</span></p>
     </header>
 
     <nav class="steps">

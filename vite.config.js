@@ -1,6 +1,11 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { readFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url)));
+let sha = ''; try { sha = execSync('git rev-parse --short HEAD').toString().trim(); } catch {}
+const stamp = new Date().toLocaleString('nl-BE', { timeZone: 'Europe/Brussels', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 // `npm run build:single` maakt één zelfstandig HTML-bestand (dubbelklikken, geen server nodig).
 // replicad_single.js verwijst zelf ook naar de .wasm; die verwijzing gebruiken we niet
@@ -16,7 +21,8 @@ const stripWasmRef = {
 };
 
 export default defineConfig(({ mode }) => ({
-  base: './', // relatief: werkt ook onder vervorm.github.io/malmaker/
+  base: './',
+  define: { __APP_VERSION__: JSON.stringify(`v${pkg.version}${sha ? ' · ' + sha : ''} · ${stamp}`) }, // relatief: werkt ook onder vervorm.github.io/malmaker/
   plugins: [stripWasmRef, svelte(), ...(mode === 'single' ? [viteSingleFile()] : [])],
   optimizeDeps: { exclude: ['replicad-opencascadejs'] },
   build: {

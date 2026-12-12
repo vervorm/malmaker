@@ -113,3 +113,4 @@ table.mlist td, table.mlist th { padding-left: 2px; padding-right: 3px; }
 table.mlist input.num { width: 32px; }
 .patsize { font-size: 10.5px; color: #6b675c; margin-left: 2px; }
 .patsize { display: block; margin-left: 0; line-height: 1.1; }
+.ver { font-size: 10.5px; color: #9a958a; margin-left: 4px; white-space: nowrap; }
