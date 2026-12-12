@@ -309,7 +309,8 @@ export function buildMold(vorm, opts) {
     let best = null;
     for (let i = 0; i < S.length - 1; i++) { const m = (S[i] + S[i + 1]) / 2; if (!best || Math.abs(m - c[repAx]) < Math.abs(best - c[repAx])) best = m; }
     const pp = [0, 0]; pp[stripAx] = c[stripAx]; pp[repAx] = best;
-    pour = opts.pourAt ? [...opts.pourAt] : pp;
+    // 'midden': exact in het midden van de vorm, ook als dat op een strooknaad valt (dan krijgt elke strook een half gat)
+    pour = opts.pourAt ? [...opts.pourAt] : opts.pourMode === 'midden' ? [r1(c[0]), r1(c[1])] : pp;
     const zTop = omax[2];
     // hoogte van de vorm onder het gietgat (smalle kolom snijden)
     let z0 = bb.max[2];
@@ -318,12 +319,13 @@ export function buildMold(vorm, opts) {
     const tanA = 0;
     // grootst mogelijk gietgat: de gietstrook mag niet in twee breken (min. 'pourRim' mm rand)
     const inner = opts.seams[repAx].filter((v) => v > bb.min[repAx] + 0.5 && v < bb.max[repAx] - 0.5);
-    const sa = Math.max(omin[repAx], ...inner.filter((v) => v <= pour[repAx]));
-    const sb = Math.min(omax[repAx], ...inner.filter((v) => v > pour[repAx]));
+    const onSeam = inner.some((v) => Math.abs(v - pour[repAx]) < 0.5);
+    const sa = Math.max(omin[repAx], ...inner.filter((v) => v < pour[repAx] - 0.5));
+    const sb = Math.min(omax[repAx], ...inner.filter((v) => v > pour[repAx] + 0.5));
     const rim = Math.max(2, opts.pourRim ?? 8);
     const dMax = Math.max(6, Math.floor(2 * (Math.min(pour[repAx] - sa, sb - pour[repAx]) - rim)));
     const d = opts.pourMax ? dMax : opts.pourD;
-    pourInfo = { d, dMax, strip: [sa, sb], axis: repAx };
+    pourInfo = { d, dMax, strip: [sa, sb], axis: repAx, split: onSeam };
     if (d > dMax) lockLog0.push(`let op: gietgat Ø${d} is groter dan Ø${dMax}; de gietstrook breekt in twee`);
     const rTop = d / 2, h = zTop + 1 - (z0 - 2);
     const rBot = Math.max(3, rTop - h * tanA);
@@ -422,9 +424,10 @@ export function buildMold(vorm, opts) {
     }
     for (const St of strips) {
       const [a, b] = St.cell;
-      St.name = pour && pour[repAx] > a[repAx] && pour[repAx] < b[repAx] ? 'deksel-gietstrook' : 'deksel-strook';
-      if (pour && [a[repAx], b[repAx]].some((v) => Math.abs(v - pour[repAx]) < opts.pourD / 2)) lockLog.push(`let op: gietkraag ligt op een strooknaad (${'xy'[repAx]} = ${pour[repAx]})`);
+      const rr = (pourInfo?.d || opts.pourD) / 2;
+      St.name = pour && pour[repAx] + rr > a[repAx] + 0.5 && pour[repAx] - rr < b[repAx] - 0.5 ? 'deksel-gietstrook' : 'deksel-strook';
     }
+    if (pourInfo?.split) lockLog.push(`gietgat op de strooknaad ${'xy'[repAx]} = ${pour[repAx]}: elke strook heeft een half gat`);
     pieces.push(...strips);
     lockLog.push(`deksel: ${strips.length} stroken over de mal, langs ${'XY'[stripAx]}`);
   }

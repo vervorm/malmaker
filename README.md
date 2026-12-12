@@ -125,3 +125,4 @@ Herhalen per as:
 De rechte zones (zone kiezen, zoneband in 3D, uitlijning/naadverschuiving) zijn uit de app gehaald op vraag van Steven. Het voorstel-menu per as geeft nu enkel snijvlakken ("+ vlak … (wand loopt hier recht)"). Intern controleert de app nog of een snijvlak loodrecht door een rechte wand gaat (waarschuwing bij het vlak).
 
 - Gesloten mal (12 dec): het dak (dekselstroken) draagt de tand, de bovenste wanden de groef.
+- Gietgat (12 dec): keuze "midden van een strook" (standaard) of "midden van de mal". Valt het midden op een strooknaad, dan krijgt elke strook een half gat; de gietstop overspant beide.
