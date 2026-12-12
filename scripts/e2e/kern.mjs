@@ -1,0 +1,28 @@
+import { createRequire } from 'node:module';
+const require = createRequire('/usr/local/lib/node_modules/');
+const { chromium } = require('playwright');
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+const logs = []; page.on('pageerror', e => logs.push('PAGEERR ' + e.message));
+await page.goto('http://localhost:4173/');
+await page.evaluate(() => localStorage.clear()); await page.reload();
+await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
+await page.setInputFiles('input[type=file] >> nth=0', process.argv[2]);
+await page.waitForSelector('.axis', { timeout: 60000 }); await page.waitForTimeout(800);
+await page.click('.steps button >> nth=1'); await page.waitForTimeout(300);
+await page.click('text=Gesloten + gietgat'); await page.waitForTimeout(300);
+if (process.env.MID) await page.click('text=Midden mal');
+await page.click('button.primary'); await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTimeout(800);
+console.log((await page.$$eval('tbody tr', trs => trs.map(t => t.children[2].textContent + ' ' + (t.querySelector('.cast')?.className || '')))).join('\n'));
+await page.fill('input[type=range]', '30'); await page.dispatchEvent('input[type=range]', 'input'); await page.waitForTimeout(500);
+await page.screenshot({ path: '/tmp/kern-mal.png' });
+await page.click('.steps button >> nth=2'); await page.waitForTimeout(500);
+await page.click('button:has-text("Masters en siliconen mallen berekenen")'); await page.waitForSelector('table.small', { timeout: 240000 }); await page.waitForTimeout(800);
+// alleen de gietstrook tonen
+const rows = await page.$$eval('table.small tbody tr', trs => trs.map(t => t.children[1].textContent));
+const eyes = await page.$$('table.small tbody tr .eye');
+for (let i = 0; i < rows.length; i++) if (!rows[i].includes('gietstrook')) await eyes[i].click();
+await page.waitForTimeout(800);
+await page.screenshot({ path: '/tmp/kern-master.png' });
+console.log(logs.join('\n'));
+await browser.close();

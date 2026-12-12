@@ -300,7 +300,7 @@ export function buildMold(vorm, opts) {
   // gesloten: gietkraag (conisch) van de top van de vorm tot boven de mal = deel van de holte
   const stripAx = closed ? stripAxisFor(bb, opts) : 0; // stroken lopen langs deze as (van wand tot wand)
   const repAx = 1 - stripAx;                             // en worden herhaald langs deze as
-  let pour = null, pourInfo = null, stopPart = null;
+  let pour = null, pourInfo = null, stopPart = null, pourGeom = null;
   const lockLog0 = [];
   if (closed) {
     const S = [bb.min[repAx], ...opts.seams[repAx].filter((v) => v > bb.min[repAx] + 0.5 && v < bb.max[repAx] - 0.5), bb.max[repAx]];
@@ -341,6 +341,14 @@ export function buildMold(vorm, opts) {
     const stop = frustum(Math.max(1, rB - cl), rAt(zTop) - cl, zTop - zb, [pour[0], pour[1], zb])
       .fuse(makeCylinder(collarR, 5, [pour[0], pour[1], zTop]));
     stopPart = { name: 'gietstop', type: 'stop', shape: stop, layer: 99, cell: null };
+    // losse trechterkern (geprint): staat in de siliconen mal van de gietstrook en gaat na het uitharden naar boven uit het gips
+    const rPin = Math.max(2, Math.min(4, rB / 3));
+    pourGeom = {
+      F: frustum(rB, rAt(zTop), zTop - zb, [pour[0], pour[1], zb]),
+      grip: makeCylinder(rAt(zTop), 10, [pour[0], pour[1], zTop - 0.01]),
+      pin: makeCylinder(rPin, 5.01, [pour[0], pour[1], zb - 5]),
+      zb, zTop,
+    };
   }
   let block = makeBox(omin, omax);
   const ch = Math.max(0, opts.chamfer || 0);
@@ -429,6 +437,23 @@ export function buildMold(vorm, opts) {
       const [a, b] = St.cell;
       const rr = (pourInfo?.d || opts.pourD) / 2;
       St.name = pour && pour[repAx] + rr > a[repAx] + 0.5 && pour[repAx] - rr < b[repAx] - 0.5 ? 'deksel-gietstrook' : 'deksel-strook';
+    }
+    // gietstrook: master met gevuld gat + centreerpen (siliconen krijgt een gaatje), losse trechterkern apart
+    if (pourGeom) {
+      let k = 0;
+      for (const St of strips.filter((q) => q.name === 'deksel-gietstrook')) {
+        const lo = [omin[0] - 1, omin[1] - 1, pourGeom.zb - 6], hi = [omax[0] + 1, omax[1] + 1, pourGeom.zTop + 11];
+        lo[repAx] = St.cell[0][repAx]; hi[repAx] = St.cell[1][repAx];
+        const box = () => makeBox(lo, hi);
+        const fill = pourGeom.F.clone().intersect(box());
+        const pin = pourGeom.pin.clone().intersect(box());
+        St.master = St.shape.clone().fuse(fill.clone()).fuse(pin.clone());
+        St.plain = (St.plain || St.shape).fuse(fill.clone());
+        const core = fill.fuse(pourGeom.grip.clone().intersect(box())).fuse(pin);
+        extras.push({ name: 'trechterkern', type: 'kern', shape: core, layer: 99, cell: null });
+        k++;
+      }
+      if (k) lockLog.push(`trechterkern: ${k} los geprint stuk${k > 1 ? 'ken' : ''}, uittrekken naar boven na het uitharden`);
     }
     if (pourInfo?.split) lockLog.push(`gietgat op de strooknaad ${'xy'[repAx]} = ${pour[repAx]}: elke strook heeft een half gat`);
     pieces.push(...strips);
@@ -1011,6 +1036,6 @@ function classify(pieces) {
 
 export function partsList(pieces) {
   const m = new Map();
-  for (const p of pieces) if (!m.has(p.uid)) m.set(p.uid, { uid: p.uid, count: p.count, dims: p.dims, volume: p.volume, shape: p.shape, plain: p.plain || p.shape, type: p.type, keys: p.keys, pull: p.pull });
+  for (const p of pieces) if (!m.has(p.uid)) m.set(p.uid, { uid: p.uid, count: p.count, dims: p.dims, volume: p.volume, shape: p.shape, plain: p.plain || p.shape, master: p.master || null, type: p.type, keys: p.keys, pull: p.pull });
   return [...m.values()].sort((a, b) => a.uid.localeCompare(b.uid));
 }

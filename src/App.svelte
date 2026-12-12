@@ -120,7 +120,7 @@
     try {
       const data = JSON.parse(await file.text());
       if (data.mal) mold = { ...MOLD_DEFAULTS, ...data.mal };
-      if (data.gietgat !== undefined) mold.pourAt = data.gietgat;
+      mold.pourAt = null;
       if (data.assen && hasBase) { applyAxes(data.assen); clearMold(); refreshVariant(); }
       restoredMsg = `Instellingen geladen uit ${file.name}` + (data.bestand && data.bestand !== fileName ? ` (gemaakt voor ${data.bestand})` : '');
     } catch (e) { error = 'Instellingen laden mislukt: ' + (e.message || e); }
@@ -211,7 +211,7 @@
     mold.pourAt = null; restoredMsg = '';
     if (prev?.assen) {
       applyAxes(prev.assen);
-      mold.pourAt = prev.gietgat || null;
+      mold.pourAt = null;
       restoredMsg = 'Snijvlakken en naden van de vorige keer teruggezet.';
     }
     shapeKey = key;
@@ -420,7 +420,7 @@
     if (!variant) return;
     await work('Maldelen en locks genereren…', async () => {
       const { seams } = cutsAndSeams();
-      const res = G.buildMold(variant, { ...mold, seams });
+      const res = G.buildMold(variant, { ...mold, pourAt: null, seams });
       moldPieces = res.pieces;
       const { X, Y, Z } = res.grid;
       const c = [(res.outer.min[0] + res.outer.max[0]) / 2, (res.outer.min[1] + res.outer.max[1]) / 2];
@@ -428,7 +428,7 @@
       const list = res.pieces.map((p) => {
         const b = G.bounds(p.shape);
         const pc = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
-        const k = p.type === 'stop' ? Z.length : p.type === 'slot' ? -1.5 : p.layer;
+        const k = p.type === 'stop' ? Z.length : p.type === 'kern' ? Z.length + 1 : p.type === 'slot' ? -1.5 : p.layer;
         return {
           uid: p.uid, color: palette(p.group), pull: p.pull, plain: p.plain && p.plain !== p.shape ? p.plain : null,
           mesh: p.shape.mesh({ tolerance: 0.15, angularTolerance: 0.25 }),
@@ -478,7 +478,7 @@
     const rows = [];
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
       const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
-      const mm = motherMold(p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, pieceVolume: p.volume, preview: true });
+      const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, pieceVolume: p.volume, preview: true });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
     masterCache = { key, rows };
@@ -700,11 +700,8 @@
             <div class="toggle small">
               <button class:on={!mold.pourAt && mold.pourMode !== 'midden'} onclick={() => { mold.pourAt = null; mold.pourMode = 'strook'; }}>Midden strook</button>
               <button class:on={!mold.pourAt && mold.pourMode === 'midden'} onclick={() => { mold.pourAt = null; mold.pourMode = 'midden'; }}>Midden mal</button>
-              <button class:on={!!mold.pourAt} disabled={picking} onclick={startPourPick}>Zelf kiezen</button>
             </div>
-            {#if mold.pourAt}<p class="muted small">Gekozen: x {mold.pourAt[0]}, y {mold.pourAt[1]}</p>{/if}
             {#if moldInfo?.pour?.split}<p class="muted small">Verdeeld over 2 stroken (elk een half gat).</p>{/if}
-            {#if picking && pickMsg.startsWith('Klik op de bovenkant')}<p class="pickmsg">{pickMsg}{#if hoverSnap}<br /><b>{hoverSnap}</b>{/if} <button class="ghost" onclick={cancelPick}>Stop</button></p>{/if}
             <div class="grid2">
               <label title="Diameter onderaan (onderkant deksel); naar boven breder">Diameter onderaan (mm)<input type="number" bind:value={mold.pourD} /></label>
               <label title="Trechter: naar boven breder">Hoek trechter (°)<input type="number" min="0" max="30" step="1" bind:value={mold.pourDraft} /></label>
