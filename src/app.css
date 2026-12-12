@@ -105,3 +105,9 @@ table.mlist input.num { width: 48px; padding: 2px 4px; }
 table.mlist i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 table.mlist td { white-space: nowrap; padding-right: 4px; }
 table.mlist input.num { width: 38px; }
+label.drop.small { padding: 8px; font-size: 12px; display: flex; gap: 8px; align-items: center; }
+img.hm { width: 36px; height: 36px; object-fit: cover; border-radius: 3px; }
+.warnmark { color: #e5484d; margin-left: 2px; }
+table.mlist { font-size: 11.5px; table-layout: auto; }
+table.mlist td, table.mlist th { padding-left: 2px; padding-right: 3px; }
+table.mlist input.num { width: 32px; }

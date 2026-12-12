@@ -5,7 +5,7 @@ export function meshToGeometry(m) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(m.vertices, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(m.normals, 3));
-  g.setIndex(m.triangles);
+  g.setIndex(Array.isArray(m.triangles) ? m.triangles : new THREE.BufferAttribute(m.triangles, 1));
   return g;
 }
 export function edgesToGeometry(e) {

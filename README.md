@@ -145,3 +145,11 @@ In stap 3 rekent de kolom ml live mee met "per mal" en de moedermal-instellingen
 ## Online (GitHub Pages)
 https://vervorm.github.io/malmaker/ wordt bij elke push naar main automatisch gebouwd (.github/workflows/pages.yml).
 Eenmalig nodig: Settings → Pages → Source: "GitHub Actions".
+
+## Patroonplaat (wandvariaties)
+Stap 3, kaart Patroonplaat: laad een hoogtekaart (PNG/JPG, bv. uit de Relief Maker van VaseStudio; wit = hoog op de klei) en vink per maldeel "patr." aan.
+- De app zoekt het grootste rechthoekige vlak aan de holtekant (ligt op de vorm). De master krijgt daar een verhoging (Rand vrij, Plaatdikte hoog), zodat de siliconen mal een uitsparing heeft.
+- Daarin past een geprinte patroonplaat (`<deel>-patroonplaat-x<n>.stl`): Plaatdikte + Diepte reliëf, Speling plaat rondom kleiner. Het patroon herhaalt met Patroonbreedte (mm).
+- Wissel de plaat voor een andere wandvariatie met dezelfde siliconen mal.
+- Hoekstukken (L-vormig holtevlak) krijgen nog geen plaat (✕ in de lijst).
+- Voorbeeld: voorbeelden/patroon-stippen.png.

@@ -6,6 +6,7 @@
   import * as G from './lib/geom.js';
   import { exportZip, download } from './lib/export.js';
   import { castAnalysis, motherMold, motherEstimate, DIRS } from './lib/mother.js';
+  import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
 
   const AX = ['X', 'Y', 'Z'];
   const AXC = ['#e5484d', '#30a46c', '#0090ff'];
@@ -40,6 +41,7 @@
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
     motherExport: true, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopiesBy: {},
+    patOn: {}, patTile: 40, patDepth: 1.5, patThick: 3, patMargin: 3, patClear: 0.2,
   };
   // ---------- instellingen bewaren (browser) ----------
   const STORE = 'malmaker:v1';
@@ -86,7 +88,7 @@
   let masterRows = $state([]);
   let moldOuter = null;
   let masterCache = null; // {key, rows:[{uid, dir, mm}]}
-  const ROLES = [['gips', 'gipsdeel'], ['master', 'master (print)'], ['kader', 'kaderhelften'], ['siliconen', 'siliconen mal']];
+  const ROLES = [['gips', 'gipsdeel'], ['master', 'master (print)'], ['kader', 'kaderhelften'], ['siliconen', 'siliconen mal'], ['patroon', 'patroonplaat']];
 
   function keyFor(i) {
     const b = G.bounds(solids[i]);
@@ -490,20 +492,31 @@
     });
   }
 
+  let patHM = $state(null);
+  const patOn = (uid) => !!(patHM && mold.patOn?.[uid]);
+  function togglePat(uid) { mold.patOn = { ...(mold.patOn || {}), [uid]: !mold.patOn?.[uid] }; }
+  async function onPatFile(file) {
+    if (!file) return;
+    try { patHM = await loadHeightmap(file); } catch (e) { error = 'Hoogtekaart laden mislukt: ' + (e.message || e); }
+  }
+  function plateMesh(pt) {
+    return patternPlate(pt.W, pt.D, patHM, { base: pt.thick, depth: mold.patDepth, tileW: mold.patTile });
+  }
   function copiesOf(uid) { return Math.max(1, Math.round(mold.motherCopiesBy?.[uid] || 1)); }
   function setCopies(uid, v) { mold.motherCopiesBy = { ...(mold.motherCopiesBy || {}), [uid]: Math.max(1, Math.min(12, Math.round(Number(v) || 1))) }; }
   function estOf(p) {
     const e = motherEstimate(p.dims, p.pull, p.volume, copiesOf(p.uid), { sil: mold.motherSil, wall: mold.motherWall, flange: mold.motherFlange, base: mold.motherBase });
     return { side: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s)?.label, size: e.size.map(Math.round), ml: e.silMl };
   }
-  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {})].join('|'); }
+  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), patHM?.name, JSON.stringify(mold.patOn || {}), mold.patThick, mold.patMargin, mold.patClear].join('|'); }
   function computeMasters() {
     const key = motherKey();
     if (masterCache?.key === key) return masterCache.rows;
     const rows = [];
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
       const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
-      const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: copiesOf(p.uid), pieceVolume: p.volume, preview: true });
+      const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: copiesOf(p.uid), pieceVolume: p.volume, preview: true,
+        pattern: patOn(p.uid) ? { vorm: variant, margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear } : null });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
     masterCache = { key, rows };
@@ -526,6 +539,12 @@
         items.push({ uid: r.uid, role: 'kader', color: '#9a9a9a', opacity: 0.35, ...msh(r.mm.frame), pos: [x, -rowD, 0] });
         items.push({ uid: r.uid, role: 'kader', color: '#b4b4b4', opacity: 0.35, ...msh(r.mm.frameB), pos: [x, -rowD, 0] });
         items.push({ uid: r.uid, role: 'siliconen', color: '#ef9fb3', opacity: 0.9, ...msh(r.mm.silicone), pos: [x, -2 * rowD, 0] });
+        // patroonplaten in hun uitsparing in de (omgedraaide) siliconen mal
+        const pt = r.mm.pattern;
+        if (pt && patHM) {
+          const pm = plateMesh(pt);
+          for (const o of pt.at) items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: translateMesh(pm, [pt.cx + o[0], -(pt.cy + o[1]), pt.top - pt.z - pt.thick]), pos: [x, -2 * rowD, 0] });
+        }
       });
       // printdelen zonder siliconen mal (gietstop): rechts erbij, in de rij van de masters
       const prints = G.partsList(moldPieces).filter((q) => q.type === 'stop' || q.type === 'kern');
@@ -569,7 +588,7 @@
     await work('Exporteren…', async () => {
       const { seams } = cutsAndSeams();
       await exportZip({ pieces: moldPieces, variant, name: fileName || 'mal',
-        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copiesBy: $state.snapshot(mold.motherCopiesBy), rows: computeMasters() } : null,
+        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copiesBy: $state.snapshot(mold.motherCopiesBy), plate: patHM ? plateMesh : null, rows: computeMasters() } : null,
         params: { bestand: fileName, assen: $state.snapshot(axes), naden: seams, mal: $state.snapshot(mold) } });
     });
   }
@@ -828,20 +847,37 @@
               <label>Speling rib<input type="number" min="0" step="0.05" bind:value={mold.motherRibTol} /></label>
             </div>
           {/if}
+          <div class="card">
+            <h3>Patroonplaat</h3>
+            <label class="drop small">
+              <input type="file" accept="image/png,image/jpeg" onchange={(e) => onPatFile(e.currentTarget.files[0])} />
+              {#if patHM}<img class="hm" src={patHM.preview} alt="" /><span>{patHM.name}</span>{:else}<span>Hoogtekaart (PNG, wit = hoog op de klei)</span>{/if}
+            </label>
+            {#if patHM}
+              <div class="grid2">
+                <label>Patroonbreedte<input type="number" min="2" step="1" bind:value={mold.patTile} /></label>
+                <label>Diepte reliëf<input type="number" min="0.2" step="0.1" bind:value={mold.patDepth} /></label>
+                <label>Plaatdikte<input type="number" min="1" step="0.5" bind:value={mold.patThick} /></label>
+                <label>Rand<input type="number" min="0" step="0.5" bind:value={mold.patMargin} /></label>
+                <label>Speling plaat<input type="number" min="0" step="0.05" bind:value={mold.patClear} /></label>
+              </div>
+            {/if}
+          </div>
           <table class="mlist" class:computed={view === 'master'}>
-            <thead><tr><th></th><th></th><th>Onderdeel</th><th>×</th><th title="Stuks per siliconen mal">per mal</th><th>open</th><th title="Buitenmaat kader (mm)">kader</th><th title="Siliconen (ml)">ml</th></tr></thead>
+            <thead><tr><th></th><th>Onderdeel</th><th>×</th><th title="Stuks per siliconen mal">/mal</th><th>open</th><th title="Buitenmaat kader (mm)">kader</th><th title="Siliconen (ml)">ml</th>{#if patHM}<th title="Patroonplaat op het holtevlak">patr.</th>{/if}</tr></thead>
             <tbody>
               {#each parts as p}
                 {@const r = p.type === 'mal' ? estOf(p) : null}
                 <tr>
                   <td><button class="eye" class:off={hiddenUids.includes(p.uid)} onclick={() => toggleUid(p.uid)}>{hiddenUids.includes(p.uid) ? '◌' : '👁'}</button></td>
-                  <td><i style="background:{p.color}"></i></td><td>{p.uid}</td><td>{p.count}</td>
+                  <td><i style="background:{p.color}"></i> {p.uid}</td><td>{p.count}</td>
                   <td>{#if p.type === 'mal'}<input class="num" type="number" min="1" max="12" step="1" value={copiesOf(p.uid)} onchange={(e) => setCopies(p.uid, e.currentTarget.value)} />{:else}–{/if}</td>
                   <td>{r ? r.side : 'print'}</td><td>{r ? r.size.slice(0, 2).join('×') : ''}</td><td>{r ? r.ml : ''}</td>
+                  {#if patHM}<td>{#if p.type === 'mal'}{@const mr = view === 'master' && patOn(p.uid) ? masterCache?.rows.find((q) => q.uid === p.uid) : null}<input type="checkbox" checked={!!mold.patOn?.[p.uid]} onchange={() => togglePat(p.uid)} />{#if mr && !mr.mm.pattern}<span class="warnmark" title="geen recht holtevlak voor een plaat">✕</span>{/if}{/if}</td>{/if}
                 </tr>
               {/each}
             </tbody>
-            <tfoot><tr><td colspan="7">siliconen totaal</td><td><b>{parts.filter((q) => q.type === 'mal').reduce((t, q) => t + estOf(q).ml, 0)}</b></td></tr></tfoot>
+            <tfoot><tr><td colspan="6">siliconen totaal</td><td><b>{parts.filter((q) => q.type === 'mal').reduce((t, q) => t + estOf(q).ml, 0)}</b></td></tr></tfoot>
           </table>
             <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
             <button class="ghost" onclick={() => goStep(2)}>← Terug naar de maldelen</button>

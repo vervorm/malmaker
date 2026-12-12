@@ -1,6 +1,7 @@
 import { zipSync } from 'fflate';
 import { partsList } from './geom.js';
 import { castAnalysis, motherMold, DIRS } from './mother.js';
+import { meshSTL } from './pattern.js';
 
 const bytes = async (blob) => new Uint8Array(await blob.arrayBuffer());
 
@@ -19,6 +20,10 @@ export async function exportZip({ pieces, variant, name, params, mother = null }
       files[`moedermal/${p.uid}-bodem-met-master.stl`] = await bytes(mm.masterOnPlate.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
       if (mm.silicone) files[`moedermal/${p.uid}-siliconen-ter-controle.stl`] = await bytes(mm.silicone.blobSTL({ binary: true, tolerance: 0.1, angularTolerance: 0.3 }));
       files[`moedermal/${p.uid}-kaderhelft-x2.stl`] = await bytes(mm.frame.clone().translate([0, 0, -mm.base]).blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
+      if (mm.pattern && mother.plate) {
+        const pm = mother.plate(mm.pattern);
+        files[`moedermal/${p.uid}-patroonplaat-x${mm.pattern.at.length}.stl`] = meshSTL(pm);
+      }
       extra = [r.best.label, mm.silMl];
     }
     rows.push([p.uid, p.count, ...p.dims, (p.volume / 1000).toFixed(1), p.keys?.m ?? 0, p.keys?.f ?? 0, ...extra]);

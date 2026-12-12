@@ -4,7 +4,7 @@
 // recht omhoog uit de siliconen. Alles wat boven gipsmateriaal zit en onder het gipsvlak,
 // is siliconen die moet buigen: een ondersnijding.
 // We meten dat per richting met een raster van kolommen over de projectie van het deel.
-import { makeBox, makeCylinder } from 'replicad';
+import { makeBox, makeCylinder, measureArea, measureDistanceBetween } from 'replicad';
 
 export const DIRS = [
   { a: 0, s: 1, label: '+X' }, { a: 0, s: -1, label: '−X' },
@@ -149,16 +149,46 @@ export function motherMold(shape, dir, opts = {}) {
   const rh = Math.max(0.2, Math.min(opts.ribH ?? 1, base * 0.8, wt * 0.8 - g0, fl / (2 * (n + 1)) - g0));
   const gh = rh + g0;
   let m1 = orientDown(shape, dir);
+  let gips1 = null;
   const [mn, mx] = m1.boundingBox.bounds;
   m1 = m1.translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]);
   const w1 = mx[0] - mn[0], d1 = mx[1] - mn[1], H = mx[2] - mn[2];
+  gips1 = m1;
+  // patroonvlak: grootste rechthoekige vlak aan de holtekant (ligt op de vorm, kijkt naar boven).
+  // De master krijgt daar een verhoging (rand 'margin' vrij, dikte 'thick'): de uitsparing voor de patroonplaat.
+  let pattern = null;
+  if (opts.pattern?.vorm) {
+    const P = opts.pattern, mg = P.margin ?? 3, th = P.thick ?? 3, pc = P.clearance ?? 0.2;
+    const vT = orientDown(P.vorm, dir).translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]);
+    let best = null;
+    for (const f of m1.faces) {
+      if (f.geomType !== 'PLANE') continue;
+      const n = f.normalAt(f.center).toTuple();
+      if (n[2] < 0.999) continue;
+      const A = measureArea(f), [fa, fb] = f.boundingBox.bounds, R = (fb[0] - fa[0]) * (fb[1] - fa[1]);
+      if (A < 0.95 * R || (best && A <= best.A)) continue;
+      let d = 1; try { d = measureDistanceBetween(f, vT); } catch {}
+      if (d > 0.05) continue;
+      best = { A, fa, fb, z: f.center.z };
+    }
+    if (best) {
+      const x0 = best.fa[0] + mg, x1 = best.fb[0] - mg, y0 = best.fa[1] + mg, y1 = best.fb[1] - mg;
+      if (x1 - x0 > 5 && y1 - y0 > 5) {
+        m1 = m1.fuse(makeBox([x0, y0, best.z - 0.01], [x1, y1, best.z + th]));
+        pattern = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, W: x1 - x0 - 2 * pc, D: y1 - y0 - 2 * pc, z: best.z, thick: th };
+      }
+    }
+  }
   // meerdere masters in één siliconen mal: raster, 'gap' siliconen tussen de masters
   const cnt = Math.max(1, Math.round(opts.copies ?? 1)), gap = opts.gap ?? sil;
   const { cols, W, D } = gridLayout(w1, d1, cnt, gap);
   let m = null;
+  const at = [];
   for (let k = 0; k < cnt; k++) {
     const c = k % cols, r = Math.floor(k / cols);
-    const t = m1.clone().translate([-W / 2 + w1 / 2 + c * (w1 + gap), -D / 2 + d1 / 2 + r * (d1 + gap), 0]);
+    const off = [-W / 2 + w1 / 2 + c * (w1 + gap), -D / 2 + d1 / 2 + r * (d1 + gap), 0];
+    at.push(off);
+    const t = m1.clone().translate(off);
     m = m ? m.fuse(t) : t;
   }
   const px = W / 2 + sil, py = D / 2 + sil;            // binnenmaat kader = siliconenblok
@@ -189,13 +219,13 @@ export function motherMold(shape, dir, opts = {}) {
   frame = frame.cut(ring(gh));                                                            // groeven onderaan
   const frameB = frame.clone().rotate(180, [0, 0, 0], [0, 0, 1]);
   const silVol = (2 * px) * (2 * py) * (H + sil) - cnt * (opts.pieceVolume ?? 0);
-  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], H, base, ribH: rh, copies: cnt };
+  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], H, base, ribH: rh, copies: cnt, pattern: pattern && { ...pattern, at, top: base + H + sil } };
   if (opts.preview) {
     // siliconen mal: blok binnen het kader boven de bodem, min de master; omgedraaid (holte open naar boven)
     const silicone = makeBox([-px, -py, base], [px, py, base + H + sil]).cut(m);
     out.silicone = silicone.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H + sil]);
     // gipsdeel zoals het gegoten wordt: open gipsvlak boven
-    out.gipsUp = m1.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H]);
+    out.gipsUp = gips1.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H]);
   }
   return out;
 }
