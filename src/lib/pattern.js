@@ -34,7 +34,7 @@ function sampler(hm, tw) {
 
 // gesloten mesh: plaat W x D (mm), onderkant z = 0, vlak op z = base, reliëf tot base + depth.
 // Plaat gecentreerd rond (0, 0). Geeft {vertices, triangles, normals}.
-export function patternPlate(W, D, hm, { base = 3, depth = 1.5, tileW = 40, res } = {}) {
+export function patternPlate(W, D, hm, { base = 3, depth = 1.5, tileW = 40, res, undercut = 0 } = {}) {
   const r = res || Math.max(0.25, Math.sqrt((W * D) / 200000));
   const nx = Math.max(2, Math.ceil(W / r) + 1), ny = Math.max(2, Math.ceil(D / r) + 1);
   const f = sampler(hm, tileW);
@@ -54,7 +54,9 @@ export function patternPlate(W, D, hm, { base = 3, depth = 1.5, tileW = 40, res 
   for (let i = nx - 2; i >= 0; i--) ring.push(top(i, ny - 1));
   for (let j = ny - 2; j > 0; j--) ring.push(top(0, j));
   // per bovenrandpunt het onderste punt op dezelfde plaats
-  const bot = ring.map((t) => { const k = V.length / 3; V.push(V[3 * t], V[3 * t + 1], 0); return k; });
+  // onderkant 'undercut' breder dan het vlak (achtersnede): de plaat klikt onder de siliconen lip
+  const grow = (v, half) => (Math.abs(Math.abs(v) - half) < 1e-6 ? Math.sign(v) * (half + undercut) : v);
+  const bot = ring.map((t) => { const k = V.length / 3; V.push(grow(V[3 * t], W / 2), grow(V[3 * t + 1], D / 2), 0); return k; });
   for (let k = 0; k < ring.length; k++) {
     const k2 = (k + 1) % ring.length;
     T.push(ring[k], bot[k], bot[k2], ring[k], bot[k2], ring[k2]);

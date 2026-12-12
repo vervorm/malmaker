@@ -111,3 +111,5 @@ img.hm { width: 36px; height: 36px; object-fit: cover; border-radius: 3px; }
 table.mlist { font-size: 11.5px; table-layout: auto; }
 table.mlist td, table.mlist th { padding-left: 2px; padding-right: 3px; }
 table.mlist input.num { width: 32px; }
+.patsize { font-size: 10.5px; color: #6b675c; margin-left: 2px; }
+.patsize { display: block; margin-left: 0; line-height: 1.1; }

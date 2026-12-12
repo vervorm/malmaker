@@ -41,7 +41,7 @@
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
     motherExport: true, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopiesBy: {},
-    patOn: {}, patTile: 40, patDepth: 1.5, patThick: 3, patMargin: 3, patClear: 0.2,
+    patOn: {}, patTile: 40, patDepth: 1.5, patThick: 3, patMargin: 3, patClear: 0.2, patUnder: 0.5,
   };
   // ---------- instellingen bewaren (browser) ----------
   const STORE = 'malmaker:v1';
@@ -500,15 +500,16 @@
     try { patHM = await loadHeightmap(file); } catch (e) { error = 'Hoogtekaart laden mislukt: ' + (e.message || e); }
   }
   function plateMesh(pt) {
-    return patternPlate(pt.W, pt.D, patHM, { base: pt.thick, depth: mold.patDepth, tileW: mold.patTile });
+    return patternPlate(pt.W, pt.D, patHM, { base: pt.thick, depth: mold.patDepth, tileW: mold.patTile, undercut: pt.undercut || 0 });
   }
+  const fmt = (v) => (Math.round(v * 10) / 10).toString().replace('.', ',');
   function copiesOf(uid) { return Math.max(1, Math.round(mold.motherCopiesBy?.[uid] || 1)); }
   function setCopies(uid, v) { mold.motherCopiesBy = { ...(mold.motherCopiesBy || {}), [uid]: Math.max(1, Math.min(12, Math.round(Number(v) || 1))) }; }
   function estOf(p) {
     const e = motherEstimate(p.dims, p.pull, p.volume, copiesOf(p.uid), { sil: mold.motherSil, wall: mold.motherWall, flange: mold.motherFlange, base: mold.motherBase });
     return { side: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s)?.label, size: e.size.map(Math.round), ml: e.silMl };
   }
-  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), patHM?.name, JSON.stringify(mold.patOn || {}), mold.patThick, mold.patMargin, mold.patClear].join('|'); }
+  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), patHM?.name, JSON.stringify(mold.patOn || {}), mold.patThick, mold.patMargin, mold.patClear, mold.patUnder].join('|'); }
   function computeMasters() {
     const key = motherKey();
     if (masterCache?.key === key) return masterCache.rows;
@@ -516,7 +517,7 @@
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
       const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
       const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: copiesOf(p.uid), pieceVolume: p.volume, preview: true,
-        pattern: patOn(p.uid) ? { vorm: variant, margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear } : null });
+        pattern: patOn(p.uid) ? { vorm: variant, margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear, undercut: mold.patUnder } : null });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
     masterCache = { key, rows };
@@ -529,6 +530,7 @@
       const colW = Math.max(...rows.map((r) => r.mm.size[0])) + 40;
       const rowD = Math.max(...rows.map((r) => r.mm.size[1])) + 50;
       const items = [];
+      let hasPlates = false;
       const msh = (sh) => ({ mesh: sh.mesh({ tolerance: 0.2, angularTolerance: 0.3 }), edges: sh.meshEdges({ tolerance: 0.2, angularTolerance: 0.3 }) });
       // onderdelen naast elkaar (X); per onderdeel van voor naar achter: gipsdeel, master + kader, siliconen mal
       rows.forEach((r, i) => {
@@ -544,6 +546,9 @@
         if (pt && patHM) {
           const pm = plateMesh(pt);
           for (const o of pt.at) items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: translateMesh(pm, [pt.cx + o[0], -(pt.cy + o[1]), pt.top - pt.z - pt.thick]), pos: [x, -2 * rowD, 0] });
+          // en los ernaast (rij eronder), patroon naar boven
+          items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: pm, pos: [x, -3 * rowD + rowD * 0.3, 0] });
+          hasPlates = true;
         }
       });
       // printdelen zonder siliconen mal (gietstop): rechts erbij, in de rij van de masters
@@ -560,7 +565,7 @@
       masterRows = [...rows.map((r) => ({ uid: r.uid, side: r.dir.label, ml: r.mm.silMl, size: r.mm.size.map(Math.round) })),
         ...prints.map((p) => ({ uid: p.uid, side: 'print', ml: '–', size: p.dims.map(Math.round) }))];
       view = 'master';
-      viewer.fit({ min: [-colW / 2, -2.5 * rowD, 0], max: [(rows.length + prints.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
+      viewer.fit({ min: [-colW / 2, (hasPlates ? -3.2 : -2.5) * rowD, 0], max: [(rows.length + prints.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
     });
   }
   function closeMasters() {
@@ -859,7 +864,8 @@
                 <label>Diepte reliëf<input type="number" min="0.2" step="0.1" bind:value={mold.patDepth} /></label>
                 <label>Plaatdikte<input type="number" min="1" step="0.5" bind:value={mold.patThick} /></label>
                 <label>Rand<input type="number" min="0" step="0.5" bind:value={mold.patMargin} /></label>
-                <label>Speling plaat<input type="number" min="0" step="0.05" bind:value={mold.patClear} /></label>
+                <label title="Plaat rondom zoveel kleiner dan de uitsparing">Speling plaat<input type="number" min="0" step="0.05" bind:value={mold.patClear} /></label>
+                <label title="Uitsparing en plaat worden naar onder toe zoveel breder: de siliconen houdt de plaat vast">Achtersnede<input type="number" min="0" step="0.1" bind:value={mold.patUnder} /></label>
               </div>
             {/if}
           </div>
@@ -873,7 +879,7 @@
                   <td><i style="background:{p.color}"></i> {p.uid}</td><td>{p.count}</td>
                   <td>{#if p.type === 'mal'}<input class="num" type="number" min="1" max="12" step="1" value={copiesOf(p.uid)} onchange={(e) => setCopies(p.uid, e.currentTarget.value)} />{:else}–{/if}</td>
                   <td>{r ? r.side : 'print'}</td><td>{r ? r.size.slice(0, 2).join('×') : ''}</td><td>{r ? r.ml : ''}</td>
-                  {#if patHM}<td>{#if p.type === 'mal'}{@const mr = view === 'master' && patOn(p.uid) ? masterCache?.rows.find((q) => q.uid === p.uid) : null}<input type="checkbox" checked={!!mold.patOn?.[p.uid]} onchange={() => togglePat(p.uid)} />{#if mr && !mr.mm.pattern}<span class="warnmark" title="geen recht holtevlak voor een plaat">✕</span>{/if}{/if}</td>{/if}
+                  {#if patHM}<td>{#if p.type === 'mal'}{@const mr = view === 'master' && patOn(p.uid) ? masterCache?.rows.find((q) => q.uid === p.uid) : null}<input type="checkbox" checked={!!mold.patOn?.[p.uid]} onchange={() => togglePat(p.uid)} />{#if mr && !mr.mm.pattern}<span class="warnmark" title="geen recht holtevlak voor een plaat">✕</span>{:else if mr}<span class="patsize" title="Zichtbaar patroonvlak van de plaat (mm)">{fmt(mr.mm.pattern.W)}×{fmt(mr.mm.pattern.D)}</span>{/if}{/if}</td>{/if}
                 </tr>
               {/each}
             </tbody>

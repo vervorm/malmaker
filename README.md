@@ -153,3 +153,4 @@ Stap 3, kaart Patroonplaat: laad een hoogtekaart (PNG/JPG, bv. uit de Relief Mak
 - Wissel de plaat voor een andere wandvariatie met dezelfde siliconen mal.
 - Hoekstukken (L-vormig holtevlak) krijgen nog geen plaat (✕ in de lijst).
 - Voorbeeld: voorbeelden/patroon-stippen.png.
+- Achtersnede (standaard 0,5 mm): uitsparing en plaat worden naar onder toe breder, zodat de siliconen de plaat vasthoudt. De lijst toont per deel de maat van het zichtbare patroonvlak (mm) om je reliëf op af te stemmen. In stap 3 ligt de plaat in de siliconen mal en los in een rij eronder.

@@ -4,7 +4,7 @@
 // recht omhoog uit de siliconen. Alles wat boven gipsmateriaal zit en onder het gipsvlak,
 // is siliconen die moet buigen: een ondersnijding.
 // We meten dat per richting met een raster van kolommen over de projectie van het deel.
-import { makeBox, makeCylinder, measureArea, measureDistanceBetween } from 'replicad';
+import { makeBox, makeCylinder, measureArea, measureDistanceBetween, drawRectangle } from 'replicad';
 
 export const DIRS = [
   { a: 0, s: 1, label: '+X' }, { a: 0, s: -1, label: '−X' },
@@ -158,7 +158,7 @@ export function motherMold(shape, dir, opts = {}) {
   // De master krijgt daar een verhoging (rand 'margin' vrij, dikte 'thick'): de uitsparing voor de patroonplaat.
   let pattern = null;
   if (opts.pattern?.vorm) {
-    const P = opts.pattern, mg = P.margin ?? 3, th = P.thick ?? 3, pc = P.clearance ?? 0.2;
+    const P = opts.pattern, mg = P.margin ?? 3, th = P.thick ?? 3, pc = P.clearance ?? 0.2, uc = Math.max(0, P.undercut ?? 0.5);
     const vT = orientDown(P.vorm, dir).translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]);
     let best = null;
     for (const f of m1.faces) {
@@ -174,8 +174,15 @@ export function motherMold(shape, dir, opts = {}) {
     if (best) {
       const x0 = best.fa[0] + mg, x1 = best.fb[0] - mg, y0 = best.fa[1] + mg, y1 = best.fb[1] - mg;
       if (x1 - x0 > 5 && y1 - y0 > 5) {
-        m1 = m1.fuse(makeBox([x0, y0, best.z - 0.01], [x1, y1, best.z + th]));
-        pattern = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, W: x1 - x0 - 2 * pc, D: y1 - y0 - 2 * pc, z: best.z, thick: th };
+        // achtersnede: de uitsparing wordt naar onder toe 'uc' breder, de siliconen houdt de plaat vast
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w0 = x1 - x0, d0 = y1 - y0;
+        let bump;
+        if (uc > 0) {
+          bump = drawRectangle(w0, d0).sketchOnPlane('XY', [cx, cy, best.z - 0.01])
+            .loftWith(drawRectangle(w0 + 2 * uc, d0 + 2 * uc).sketchOnPlane('XY', [cx, cy, best.z + th]));
+        } else bump = makeBox([x0, y0, best.z - 0.01], [x1, y1, best.z + th]);
+        m1 = m1.fuse(bump);
+        pattern = { cx, cy, W: w0 - 2 * pc, D: d0 - 2 * pc, z: best.z, thick: th, undercut: uc };
       }
     }
   }
