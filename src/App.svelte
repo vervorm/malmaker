@@ -142,10 +142,9 @@
     const ax = axes[sp.a];
     if (sp.kind === 'cut') {
       const pl = ax.planes[sp.k]; if (!pl) return '';
-      const z = zoneOf(sp.a, pl.pos);
       const multi = ax.planes.length >= 2, nx = ax.planes[sp.k + 1];
       const rep = multi ? (nx && pl.count ? `, ruimte tot ${nx.pos} ${pl.count}× gedupliceerd (+${Math.round(pl.count * (nx.pos - pl.pos) * 10) / 10} mm)` : '') : (pl.count ? `, ${pl.count}× herhaald (+${pl.count * ax.raster} mm)` : ', niet herhaald (enkel naad)');
-      return `Snijvlak ${AX[sp.a]} = ${pl.pos} mm` + rep + (z ? `, in rechte zone ${z.zone[0]} … ${z.zone[1]}` : ', buiten een rechte zone') + '.';
+      return `Snijvlak ${AX[sp.a]} = ${pl.pos} mm` + rep + '.';
     }
     const ex = ax.extra.split(/[;, ]+/).map(Number);
     return `Malnaad ${AX[sp.a]} = ${Math.round(sp.pos * 100) / 100} mm` + (ex.includes(Math.round(sp.pos * 1000) / 1000) ? ' (extra naad).' : ' (uit het raster van ' + ax.raster + ' mm).');
@@ -205,7 +204,7 @@
       // standaard: de breedste rechte zone van minstens 20 mm, met een snijvlak in het midden
       let best = -1, w = 20;
       sug[a].forEach((s, i) => { if (s.kind === 'zone' && s.zone[1] - s.zone[0] >= w) { w = s.zone[1] - s.zone[0]; best = i; } });
-      if (best >= 0) { ax.choice = best; ax.zone = [...sug[a][best].zone]; ax.planes = [newPlane(sug[a][best].cut, true, '')]; }
+      if (best >= 0) { ax.choice = -1; ax.zone = null; ax.planes = [newPlane(sug[a][best].cut, true, '')]; }
       return ax;
     });
     shapeKey = '';
@@ -238,8 +237,8 @@
     if (idx < 0) { ax.choice = -1; ax.zone = null; changed(); return; }
     const sg = suggestions[a][idx];
     if (sg.kind === 'zone') {
-      ax.choice = idx; ax.zone = [...sg.zone];
-      if (!ax.planes.some((p) => p.pos >= sg.zone[0] - 1e-6 && p.pos <= sg.zone[1] + 1e-6)) setPlanes(a, [...ax.planes, newPlane(sg.cut)]);
+      ax.choice = -1; ax.zone = null;
+      if (!ax.planes.some((p) => Math.abs(p.pos - sg.cut) < 1e-6)) setPlanes(a, [...ax.planes, newPlane(sg.cut, true, '')]);
     } else {
       // voorgesteld los vlak (bv. door het midden): toevoegen aan de lijst
       ax.choice = -1;
@@ -346,9 +345,8 @@
       return;
     }
     const added = addPlaneAt(a, pos);
-    const zone = zoneOf(a, pos);
     pickMsg = added
-      ? `Snijvlak ${AX[a]} = ${pos} mm toegevoegd${tilt > 0.5 ? ` (rechtgezet, de punten stonden ${tilt.toFixed(1)}° schuin)` : ''}${zone ? `, in de rechte zone ${zone.zone[0]} … ${zone.zone[1]}` : ''}.`
+      ? `Snijvlak ${AX[a]} = ${pos} mm toegevoegd${tilt > 0.5 ? ` (rechtgezet, de punten stonden ${tilt.toFixed(1)}° schuin)` : ''}.`
       : `Er ligt al een snijvlak op ${AX[a]} = ${pos} mm.`;
     changed();
   }
@@ -362,7 +360,7 @@
   function planOf(a) {
     const ax = axes[a];
     const extra = ax.extra.split(/[;, ]+/).map(Number).filter((v) => ax.extra.trim() && Number.isFinite(v));
-    return G.axisPlan({ zone: ax.zone ? [...ax.zone] : null, raster: ax.raster, align: ax.align, offset: ax.offset, planes: ax.planes.map((p) => ({ pos: p.pos, count: p.count })), extra });
+    return G.axisPlan({ zone: null, raster: ax.raster, align: ax.align, offset: ax.offset, planes: ax.planes.map((p) => ({ pos: p.pos, count: p.count })), extra });
   }
   function cutsAndSeams() {
     const cuts = [], seams = [];
@@ -401,14 +399,7 @@
       viewer.setPlanes(moldPieces.length && showMold ? [] : planes, bb);
       if (selPlane && !planes.some((q) => q.key === selPlane.key)) { selPlane = null; }
       viewer.highlightPlane(selPlane?.key);
-      const zones = [];
-      axes.forEach((ax, a) => {
-        if (!ax.zone) return;
-        const [z0, z1] = ax.zone;
-        const pl = planOf(a);
-        zones.push({ axis: a, a: z0 + pl.shift(z0, false), b: z1 + pl.shift(z1, true) });
-      });
-      viewer.setZones(showZones && !(moldPieces.length && showMold) ? zones : [], bb);
+      viewer.setZones([], bb);
       variantInfo = {
         dims: [0, 1, 2].map((a) => Math.round((bb.max[a] - bb.min[a]) * 10) / 10),
         seams: seams.map((s, a) => s.filter((p) => (p > bb.min[a] + 0.5 && p < bb.max[a] - 0.5) || Math.abs(p - bb.min[a]) < 0.01 || Math.abs(p - bb.max[a]) < 0.01)),
@@ -621,21 +612,14 @@
         </div>
         {#if pickMsg && !picking}<p class="muted">{pickMsg}</p>{/if}
         {#if selPlane && planeText(selPlane)}<p class="selinfo" style="--c:{AXC[selPlane.a]}">{planeText(selPlane)} <button class="ghost x" onclick={() => selectPlane(null)}>✕</button></p>{:else if !picking}<p class="muted small">Tip: klik een vlak in de 3D-weergave om te zien welk snijvlak of welke naad het is.</p>{/if}
-        <details class="help"><summary>Wat is een zone?</summary>
-          Een rechte zone is het stuk langs een as waar de doorsnede van de vorm overal gelijk is:
-          de wand loopt er recht door, loodrecht op het snijvlak. Alleen daar kun je een recht stuk
-          tussenvoegen en herhaalstukken zetten zonder knik. Afrondingen, schuine of gebogen vlakken
-          en treden (zoals een voetrand) begrenzen de zone. In de 3D-weergave is de zone een gekleurde band.
-          Buiten een zone kan een snijvlak ook, als de wand het vlak loodrecht kruist (bv. door de as van een cilinder).
-        </details>
 
         {#each axes as ax, a}
           <div class="axis" data-a={a} style="--c:{AXC[a]}">
             <div class="axhead">
               <b>{AX[a]}</b>
               <select value={ax.choice} onchange={(e) => onChoice(a, e.currentTarget.value)}>
-                <option value={-1}>{ax.zone ? 'geen rechte zone' : 'zone of vlak kiezen…'}</option>
-                {#each suggestions[a] as s, i}<option value={i}>{s.kind === 'zone' ? s.label : '+ ' + s.label}</option>{/each}
+                <option value={-1}>vlak voorstellen…</option>
+                {#each suggestions[a] as s, i}<option value={i}>{s.kind === 'zone' ? `+ vlak ${s.cut} (wand loopt hier recht)` : '+ ' + s.label}</option>{/each}
               </select>
               <button class="ptbtn" title="Snijvlak toevoegen door een punt van de vorm" disabled={picking} onclick={() => startPick({ type: '1pt', axis: a })}>+ punt</button>
             </div>
@@ -667,20 +651,12 @@
                 {#if pl.count && gapWarn[`${a}:${pl.pos}`]}<p class="warn">De doorsnede in vlak {pl.pos} en {ax.planes[k + 1].pos} verschilt {gapWarn[`${a}:${pl.pos}`]}%: de gedupliceerde ruimte sluit niet naadloos aan (trede).</p>{/if}
               {/if}
             {/each}
-            {#if ax.zone || ax.planes.length}
+            {#if ax.planes.length}
               <div class="grid2">
                 {#if ax.planes.length < 2}<label>Raster (mm)<input type="number" min="5" step="5" bind:value={ax.raster} onchange={changed} /></label>{/if}
-                {#if ax.zone && ax.planes.length < 2}
-                  <label>Rest naar
-                    <select bind:value={ax.align} onchange={changed}>
-                      <option value="begin">einde (+)</option><option value="midden">beide kanten</option><option value="einde">begin (−)</option>
-                    </select>
-                  </label>
-                  <label>Naadverschuiving<input type="number" step="0.5" bind:value={ax.offset} onchange={changed} /></label>
-                {/if}
                 <label>Extra naden<input type="text" placeholder="bv. -2; 40" bind:value={ax.extra} onchange={changed} /></label>
               </div>
-              <p class="muted">{ax.planes.length >= 2 ? 'Twee of meer vlakken: herhalen = de ruimte tussen twee vlakken dupliceren · ' : ax.zone ? `Zone ${ax.zone[0]} … ${ax.zone[1]} · ` : ''}naden: {variantInfo?.seams[a].join(', ') || '–'}</p>
+              <p class="muted">{ax.planes.length >= 2 ? 'Twee of meer vlakken: herhalen = de ruimte tussen twee vlakken dupliceren · ' : 'Eén vlak: herhalen = recht stuk van 1 raster invoegen · '}naden: {variantInfo?.seams[a].join(', ') || '–'}</p>
             {:else}
               <label class="row small">Extra naden<input type="text" placeholder="bv. 0" bind:value={ax.extra} onchange={changed} /></label>
             {/if}
@@ -814,7 +790,6 @@
     <div class="toolbar">
       {#if view !== 'master'}
         <label><input type="checkbox" bind:checked={showVorm} /> vorm</label>
-        <label><input type="checkbox" bind:checked={showZones} /> zones</label>
       {/if}
       {#if view === 'master'}
         {#each ROLES as [r, name]}<label><input type="checkbox" checked={!hiddenRoles.includes(r)} onchange={() => toggleRole(r)} /> {name}</label>{/each}

@@ -120,3 +120,6 @@ De app werkt in drie stappen, bovenaan aan te klikken: **1 Vlakken** (vorm, snij
 Herhalen per as:
 - **Eén snijvlak**: raster en teller werken op dat vlak; er wordt een recht stuk van n × raster ingevoegd.
 - **Twee of meer snijvlakken**: geen raster meer; tussen elk paar vlakken staat een teller en die *ruimte* wordt n keer gedupliceerd (ook als ze niet prismatisch is). Verschilt de doorsnede in beide vlakken meer dan 1%, dan waarschuwt de app (trede). Wisselen tussen beide modi zet de tellers op 0.
+
+## Zones geschrapt (12 dec)
+De rechte zones (zone kiezen, zoneband in 3D, uitlijning/naadverschuiving) zijn uit de app gehaald op vraag van Steven. Het voorstel-menu per as geeft nu enkel snijvlakken ("+ vlak … (wand loopt hier recht)"). Intern controleert de app nog of een snijvlak loodrecht door een rechte wand gaat (waarschuwing bij het vlak).
