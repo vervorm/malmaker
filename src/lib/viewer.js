@@ -252,17 +252,25 @@ export class Viewer {
   _surfaceHit(e) {
     const { ndc } = this._ndc(e);
     this.raycaster.setFromCamera(ndc, this.camera);
+    if (this.pickPlaneZ != null) {
+      // vrij punt op een horizontaal vlak (bv. bovenkant van de vorm voor het gietgat)
+      const pt = new THREE.Vector3();
+      const ok = this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -this.pickPlaneZ), pt);
+      return ok ? pt.toArray().map((v) => Math.round(v * 10) / 10) : null;
+    }
     const hit = this.raycaster.intersectObjects(this.vormGroup.children.filter((c) => c.isMesh), false)[0];
     return hit ? hit.point.toArray().map((v) => Math.round(v * 10) / 10) : null;
   }
   _move(e) {
     if (!this.onPick || !this.snapMarker) return;
-    const s = this._nearestSnap(e);
+    const s = e.shiftKey ? null : this._nearestSnap(e, 10);
     const scale = this.camera.position.distanceTo(this.controls.target) / 250;
     this.snapMarker.scale.setScalar(Math.max(0.8, scale * 2));
-    if (s) { this.snapMarker.position.set(...s.p); this.snapMarker.visible = true; }
-    else this.snapMarker.visible = false;
-    this.onHover?.(s);
+    if (s) { this.snapMarker.position.set(...s.p); this.snapMarker.visible = true; this.snapMarker.material.color.set(0xff2d78); this.onHover?.(s); return; }
+    // geen snappunt: vrij punt op het oppervlak / pickvlak tonen
+    const p = this._surfaceHit(e);
+    if (p) { this.snapMarker.position.set(...p); this.snapMarker.visible = true; this.snapMarker.material.color.set(0x2f6f5e); this.onHover?.({ kind: 'vrij punt', p }); }
+    else { this.snapMarker.visible = false; this.onHover?.(null); }
   }
   // ---- zones ----
   setZones(zones, bb) {
@@ -285,7 +293,7 @@ export class Viewer {
     const { ndc } = this._ndc(e);
     this.raycaster.setFromCamera(ndc, this.camera);
     if (this.onPick) {
-      const s = this._nearestSnap(e);
+      const s = e.shiftKey ? null : this._nearestSnap(e, 10);
       if (s) { this.onPick(s.p, s.kind); return; }
       const p = this._surfaceHit(e);
       if (p) this.onPick(p, 'oppervlak');

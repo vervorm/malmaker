@@ -305,8 +305,9 @@
   function startPourPick() {
     if (!variant) return;
     picking = true; hoverSnap = '';
-    pickMsg = 'Klik op de bovenkant van de vorm waar het gietgat moet komen. Middelpunten van bogen en randmiddens zijn snappunten.';
+    pickMsg = 'Klik op de bovenkant: groen = vrij punt, roze = snappunt (Shift = niet snappen).';
     viewer.showPieces(false);
+    viewer.pickPlaneZ = G.bounds(variant).max[2];
     viewer.setSnaps(G.snapPoints(variant));
     viewer.onHover = (sp) => { hoverSnap = sp ? `${sp.kind}: ${sp.p.map((v) => +v.toFixed(2)).join(', ')}` : ''; };
     viewer.onPick = (p) => {
@@ -316,7 +317,7 @@
     };
   }
   function cancelPick() {
-    picking = false; viewer.onPick = null; viewer.onHover = null; hoverSnap = '';
+    picking = false; viewer.onPick = null; viewer.pickPlaneZ = null; viewer.onHover = null; hoverSnap = '';
     viewer.setPickPoints([]); viewer.setSnaps([]); viewer.showPieces(showMold);
   }
   // punten worden op de getoonde variant gekozen: terugrekenen naar de basisvorm
