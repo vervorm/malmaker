@@ -133,10 +133,21 @@ export function motherMold(shape, dir, opts = {}) {
   const g0 = tol * Math.SQRT2;                              // extra diepte groef
   const rh = Math.max(0.2, Math.min(opts.ribH ?? 1, base * 0.8, wt * 0.8 - g0, fl / (2 * (n + 1)) - g0));
   const gh = rh + g0;
-  let m = orientDown(shape, dir);
-  const [mn, mx] = m.boundingBox.bounds;
-  m = m.translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]);
-  const W = mx[0] - mn[0], D = mx[1] - mn[1], H = mx[2] - mn[2];
+  let m1 = orientDown(shape, dir);
+  const [mn, mx] = m1.boundingBox.bounds;
+  m1 = m1.translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]);
+  const w1 = mx[0] - mn[0], d1 = mx[1] - mn[1], H = mx[2] - mn[2];
+  // meerdere masters in één siliconen mal: raster, 'gap' siliconen tussen de masters
+  const cnt = Math.max(1, Math.round(opts.copies ?? 1)), gap = opts.gap ?? sil;
+  let cols = Math.ceil(Math.sqrt(cnt)), rows = Math.ceil(cnt / cols);
+  if (w1 > d1 && cols > rows) [cols, rows] = [rows, cols]; // lange kant van het deel in de korte richting van het raster
+  const W = cols * w1 + (cols - 1) * gap, D = rows * d1 + (rows - 1) * gap;
+  let m = null;
+  for (let k = 0; k < cnt; k++) {
+    const c = k % cols, r = Math.floor(k / cols);
+    const t = m1.clone().translate([-W / 2 + w1 / 2 + c * (w1 + gap), -D / 2 + d1 / 2 + r * (d1 + gap), 0]);
+    m = m ? m.fuse(t) : t;
+  }
   const px = W / 2 + sil, py = D / 2 + sil;            // binnenmaat kader = siliconenblok
   const ox = px + wt + fl, oy = py + wt + fl;          // buitenmaat bodem en flenzen
   const kh = base + H + sil;                           // bovenkant kader
@@ -164,14 +175,14 @@ export function motherMold(shape, dir, opts = {}) {
   for (const o of off) frame = frame.cut(diamond(gh, L + 2, [0, -py - o, base - 1], 2));  // groeven op de naad
   frame = frame.cut(ring(gh));                                                            // groeven onderaan
   const frameB = frame.clone().rotate(180, [0, 0, 0], [0, 0, 1]);
-  const silVol = (2 * px) * (2 * py) * (H + sil) - (opts.pieceVolume ?? 0);
-  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], H, base, ribH: rh };
+  const silVol = (2 * px) * (2 * py) * (H + sil) - cnt * (opts.pieceVolume ?? 0);
+  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], H, base, ribH: rh, copies: cnt };
   if (opts.preview) {
     // siliconen mal: blok binnen het kader boven de bodem, min de master; omgedraaid (holte open naar boven)
     const silicone = makeBox([-px, -py, base], [px, py, base + H + sil]).cut(m);
     out.silicone = silicone.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H + sil]);
     // gipsdeel zoals het gegoten wordt: open gipsvlak boven
-    out.gipsUp = m.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H]);
+    out.gipsUp = m1.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H]);
   }
   return out;
 }

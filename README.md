@@ -132,6 +132,6 @@ De rechte zones (zone kiezen, zoneband in 3D, uitlijning/naadverschuiving) zijn 
 
 ## Moedermal: bodem + 2 kaderhelften
 Per uniek gipsdeel 3 printdelen: `bodem-met-master` en 2× dezelfde `kaderhelft` (naad in het midden, helft B = helft A 180° gedraaid).
-Parameters (stap 3): Siliconen dikte (10), Bodem (2), Wand kader (2), Flens (25), Ribben (1), Rib hoogte (1), Speling rib (0.2).
+Parameters (stap 3): Stuks per mal (1: masters van hetzelfde deel in een raster, siliconen dikte ertussen), Siliconen dikte (10), Bodem (2), Wand kader (2), Flens (25), Ribben (1), Rib hoogte (1), Speling rib (0.2).
 Afdichtribben: driehoek 45°, gelijk verdeeld over de flens (ring op de bodem, ribben/groeven op de naad). Groef = rib + speling loodrecht op de flanken. Rib hoogte wordt begrensd door bodem en wand.
 Binnenmaat kader = master + 2× siliconen; buitenmaat = binnenmaat + 2× (wand + flens); kaderhoogte = master + siliconen.
