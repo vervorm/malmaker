@@ -123,6 +123,20 @@ export class Viewer {
       g.add(m); g.userData.overlay = m;
     }
   }
+  // patroonwanden markeren: list = [{idx (stuknummer in setPieces), start, count}] (driehoeken uit faceGroups)
+  markFaces(list) {
+    for (const o of this._faceMarks || []) { o.parent?.remove(o); o.geometry.dispose(); }
+    this._faceMarks = [];
+    for (const f of list || []) {
+      const g = this.pieces?.[f.idx]; if (!g) continue;
+      const mm = g.userData.mesh.userData.piece.mesh;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(mm.vertices, 3));
+      geo.setIndex(Array.from(mm.triangles.slice(f.start, f.start + f.count)));
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xe0b04a, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      g.add(m); this._faceMarks.push(m);
+    }
+  }
   // ---- moedermallen-weergave ----
   setMother(items) {
     if (!this.motherGroup) { this.motherGroup = new THREE.Group(); this.scene.add(this.motherGroup); }
@@ -301,7 +315,7 @@ export class Viewer {
     }
     if (this.onSelect && this.pieceGroup.visible && this.pieces.length) {
       const hit = this.raycaster.intersectObjects(this.pieces.map((g) => g.userData.mesh), false)[0];
-      this.onSelect(hit ? hit.object.userData.piece : null);
+      this.onSelect(hit ? hit.object.userData.piece : null, hit);
       if (hit) return;
     }
     if (this.onPlane && this.planeGroup.visible) {

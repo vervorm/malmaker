@@ -22,7 +22,7 @@ export async function exportZip({ pieces, variant, name, params, mother = null }
       files[`moedermal/${p.uid}-kaderhelft-x2.stl`] = await bytes(mm.frame.clone().translate([0, 0, -mm.base]).blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
       if (mm.pattern && mother.plate) {
         const pm = mother.plate(mm.pattern);
-        files[`moedermal/${p.uid}-patroonplaat-x${mm.pattern.at.length}.stl`] = meshSTL(pm);
+        if (pm) files[`moedermal/${p.uid}-patroonplaat-x${mm.pattern.at.length}.stl`] = meshSTL(pm);
       }
       extra = [r.best.label, mm.silMl];
     }

@@ -113,6 +113,43 @@ export function orientDown(shape, dir) {
   return sh;
 }
 
+// richting (vector) draaien zoals orientDown het deel draait
+export function rotDir(v, dir) {
+  const [x, y, z] = v, { a, s } = dir;
+  if (a === 2) return s > 0 ? [x, -y, -z] : [x, y, z];
+  if (a === 0) { const t = (s > 0 ? 90 : -90) * Math.PI / 180, c = Math.round(Math.cos(t)), n = Math.round(Math.sin(t)); return [x * c + z * n, y, -x * n + z * c]; }
+  const t = (s > 0 ? -90 : 90) * Math.PI / 180, c = Math.round(Math.cos(t)), n = Math.round(Math.sin(t));
+  return [x, y * c - z * n, y * n + z * c];
+}
+// beeldassen op de klei (van buiten bekeken): 'up' = wereld Z (vloer: Y), 'r' = up × n met n = losrichting
+export function imageAxes(dir) {
+  const n = [0, 0, 0]; n[dir.a] = dir.s;
+  const up = dir.a === 2 ? [0, 1, 0] : [0, 0, 1];
+  const r = [up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]];
+  return { r, up };
+}
+// aangeklikt vlak van een maldeel: geschikt als patroonvlak? (vlak, aan de holtekant, op de vorm, rechthoekig)
+export function wallInfo(face, shape, dir, vorm, inset = 0) {
+  if (face.geomType !== 'PLANE') return { ok: false, msg: 'geen vlak' };
+  const nn = face.normalAt(face.center).toTuple();
+  if (nn[dir.a] * dir.s > -0.999) return { ok: false, msg: 'kies een vlak aan de holtekant' };
+  let d = 1; try { d = measureDistanceBetween(face, vorm); } catch {}
+  if (d > 0.05) return { ok: false, msg: 'dit vlak raakt de vorm niet' };
+  const [fa, fb] = face.boundingBox.bounds, ax = [0, 1, 2].filter((k) => k !== dir.a);
+  const A = measureArea(face), R = (fb[ax[0]] - fa[ax[0]]) * (fb[ax[1]] - fa[ax[1]]);
+  if (A < 0.95 * R) return { ok: false, msg: 'vlak is niet rechthoekig' };
+  const [sa, sb] = shape.boundingBox.bounds;
+  const open = dir.s > 0 ? sb[dir.a] : sa[dir.a];
+  const ext = [0, 1, 2].map((k) => fb[k] - fa[k]);
+  const { r, up } = imageAxes(dir);
+  const ia = (v) => v.findIndex((q) => Math.abs(q) > 0.5);
+  const w0 = ext[[0, 1, 2].filter((k) => k !== dir.a).find((k) => Math.abs(imageAxes(dir).r[k]) > 0.5)] - 2 * inset;
+  const h0 = ext[[0, 1, 2].filter((k) => k !== dir.a).find((k) => Math.abs(imageAxes(dir).up[k]) > 0.5)] - 2 * inset;
+  if (w0 < 5 || h0 < 5) return { ok: false, msg: 'vlak te smal voor een plaat' };
+  return { ok: true, desc: { z: Math.abs(face.center.toTuple()[dir.a] - open), A, dims: ax.map((k) => ext[k]).sort((p, q) => p - q) },
+    w: ext[ia(r)] - 2 * inset, h: ext[ia(up)] - 2 * inset };
+}
+
 // Moedermal in 3 printdelen (ontwerp Steven): bodem met de master erop en 2 identieke kaderhelften.
 // Kaderhelft = dunne wand + flens onderaan (ligt op de bodem) + flens op de naad (deelvlak x = 0).
 // Afdichting: 'ribs' driehoekige ribben (45°, hoogte rh) verdeeld over de flens: ring op de bodem met groef
@@ -157,19 +194,19 @@ export function motherMold(shape, dir, opts = {}) {
   // patroonvlak: grootste rechthoekige vlak aan de holtekant (ligt op de vorm, kijkt naar boven).
   // De master krijgt daar een verhoging (rand 'margin' vrij, dikte 'thick'): de uitsparing voor de patroonplaat.
   let pattern = null;
-  if (opts.pattern?.vorm) {
+  if (opts.pattern?.desc) {
     const P = opts.pattern, mg = P.margin ?? 3, th = P.thick ?? 3, pc = P.clearance ?? 0.2, uc = Math.max(0, P.undercut ?? 0.5);
-    const vT = orientDown(P.vorm, dir).translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]);
+    const ds = P.desc;
     let best = null;
     for (const f of m1.faces) {
       if (f.geomType !== 'PLANE') continue;
       const n = f.normalAt(f.center).toTuple();
       if (n[2] < 0.999) continue;
-      const A = measureArea(f), [fa, fb] = f.boundingBox.bounds, R = (fb[0] - fa[0]) * (fb[1] - fa[1]);
-      if (A < 0.95 * R || (best && A <= best.A)) continue;
-      let d = 1; try { d = measureDistanceBetween(f, vT); } catch {}
-      if (d > 0.05) continue;
+      const A = measureArea(f), [fa, fb] = f.boundingBox.bounds;
+      const dims = [fb[0] - fa[0], fb[1] - fa[1]].sort((p, q) => p - q);
+      if (Math.abs(f.center.z - base - ds.z) > 0.1 || Math.abs(A - ds.A) > 0.01 * ds.A + 1 || Math.abs(dims[0] - ds.dims[0]) > 0.3 || Math.abs(dims[1] - ds.dims[1]) > 0.3) continue;
       best = { A, fa, fb, z: f.center.z };
+      break;
     }
     if (best) {
       const x0 = best.fa[0] + mg, x1 = best.fb[0] - mg, y0 = best.fa[1] + mg, y1 = best.fb[1] - mg;
@@ -182,7 +219,9 @@ export function motherMold(shape, dir, opts = {}) {
             .loftWith(drawRectangle(w0 + 2 * uc, d0 + 2 * uc).sketchOnPlane('XY', [cx, cy, best.z + th]));
         } else bump = makeBox([x0, y0, best.z - 0.01], [x1, y1, best.z + th]);
         if (P.on !== false) m1 = m1.fuse(bump);
-        pattern = { cx, cy, W: w0 - 2 * pc, D: d0 - 2 * pc, z: best.z, thick: th, undercut: uc, on: P.on !== false };
+        const ax = imageAxes(dir), rm = rotDir(ax.r, dir), um = rotDir(ax.up, dir);
+        pattern = { cx, cy, W: w0 - 2 * pc, D: d0 - 2 * pc, z: best.z, thick: th, undercut: uc, on: P.on !== false, patId: P.patId,
+          rDir: [rm[0], rm[1]], upDir: [um[0], um[1]] };
       }
     }
   }

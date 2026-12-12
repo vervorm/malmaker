@@ -20,24 +20,33 @@ export async function loadHeightmap(file) {
   return { w, h, v, name: file.name, preview: c.toDataURL('image/png') };
 }
 
-// hoogte 0..1 op (x, y) mm, patroon herhaald met tegelbreedte tw (mm), bilineair
-function sampler(hm, tw) {
-  const th = tw * hm.h / hm.w;
-  return (x, y) => {
-    let u = (x / tw) % 1, v = (y / th) % 1; if (u < 0) u += 1; if (v < 0) v += 1;
+// hoogte 0..1 op beeldcoördinaten (u, v), v = 0 onderaan het beeld; herhaalt (wrap) of klemt
+function sampler(hm, wrap) {
+  return (u, v) => {
+    if (wrap) { u %= 1; v %= 1; if (u < 0) u += 1; if (v < 0) v += 1; }
+    else { u = Math.min(1, Math.max(0, u)); v = Math.min(1, Math.max(0, v)); }
     const fx = u * hm.w - 0.5, fy = (1 - v) * hm.h - 0.5; // beeldrij 0 = bovenaan
     const x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0;
-    const at = (i, j) => hm.v[((j % hm.h + hm.h) % hm.h) * hm.w + ((i % hm.w + hm.w) % hm.w)];
+    const at = (i, j) => wrap
+      ? hm.v[((j % hm.h + hm.h) % hm.h) * hm.w + ((i % hm.w + hm.w) % hm.w)]
+      : hm.v[Math.min(hm.h - 1, Math.max(0, j)) * hm.w + Math.min(hm.w - 1, Math.max(0, i))];
     return (at(x0, y0) * (1 - ax) + at(x0 + 1, y0) * ax) * (1 - ay) + (at(x0, y0 + 1) * (1 - ax) + at(x0 + 1, y0 + 1) * ax) * ay;
   };
 }
 
 // gesloten mesh: plaat W x D (mm), onderkant z = 0, vlak op z = base, reliëf tot base + depth.
 // Plaat gecentreerd rond (0, 0). Geeft {vertices, triangles, normals}.
-export function patternPlate(W, D, hm, { base = 3, depth = 1.5, tileW = 40, res, undercut = 0 } = {}) {
+// rDir/upDir: beeldassen (rechts/boven op de klei) in het vlak van de plaat; fit: beeld precies over de plaat, anders herhalen met tegelbreedte tileW
+export function patternPlate(W, D, hm, { base = 3, depth = 1.5, tileW = 40, res, undercut = 0, rDir = [1, 0], upDir = [0, 1], fit = true } = {}) {
   const r = res || Math.max(0.25, Math.sqrt((W * D) / 200000));
   const nx = Math.max(2, Math.ceil(W / r) + 1), ny = Math.max(2, Math.ceil(D / r) + 1);
-  const f = sampler(hm, tileW);
+  const S = Math.abs(W * rDir[0]) + Math.abs(D * rDir[1]), Tt = Math.abs(W * upDir[0]) + Math.abs(D * upDir[1]);
+  const smp = sampler(hm, !fit), tileH = tileW * hm.h / hm.w;
+  const f = (px, py) => { // px, py vanaf de hoek (0..W, 0..D)
+    const x = px - W / 2, y = py - D / 2;
+    const s = x * rDir[0] + y * rDir[1] + S / 2, t = x * upDir[0] + y * upDir[1] + Tt / 2;
+    return fit ? smp(s / S, t / Tt) : smp(s / tileW, t / tileH);
+  };
   const V = [], T = [];
   const x = (i) => -W / 2 + (W * i) / (nx - 1), y = (j) => -D / 2 + (D * j) / (ny - 1);
   // bovenvlak

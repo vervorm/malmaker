@@ -5,8 +5,9 @@
   import { Viewer } from './lib/viewer.js';
   import * as G from './lib/geom.js';
   import { exportZip, download } from './lib/export.js';
-  import { castAnalysis, motherMold, motherEstimate, DIRS } from './lib/mother.js';
+  import { castAnalysis, motherMold, motherEstimate, wallInfo, DIRS } from './lib/mother.js';
   import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
+  import { saveLast, loadLast } from './lib/lastfile.js';
 
   const AX = ['X', 'Y', 'Z'];
   const AXC = ['#e5484d', '#30a46c', '#0090ff'];
@@ -41,7 +42,7 @@
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
     motherExport: true, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopiesBy: {},
-    patOn: {}, patTile: 40, patDepth: 1.5, patThick: 3, patMargin: 3, patClear: 0.2, patUnder: 0.5,
+    patThick: 3, patMargin: 3, patClear: 0.2, patUnder: 0.5,
   };
   // ---------- instellingen bewaren (browser) ----------
   const STORE = 'malmaker:v1';
@@ -74,6 +75,7 @@
   let step = $state(1); // 1 vlakken · 2 maldelen · 3 moedermallen
   async function goStep(n) {
     if (n === step) return;
+    saveLast({ step: n });
     if (step === 3 && view === 'master') closeMasters();
     if (picking) cancelPick();   // naar een andere stap = klaar met punten/vlakken aanduiden
     step = n;
@@ -176,14 +178,16 @@
 
   onMount(() => {
     viewer = new Viewer(viewEl);
-    viewer.onSelect = (p) => { selected = p ? p.uid : ''; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? undercutOf : null); };
+    if (location.search.includes('debug')) window.__viewer = viewer;
+    viewer.onSelect = (p, hit) => { if (step === 3 && pickWall) { if (p && hit) onWallPick(p, hit); return; } selected = p ? p.uid : ''; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? undercutOf : null); };
     viewer.onPlane = (pd) => selectPlane(pd ? { key: pd.key, kind: pd.kind, a: pd.kind === 'cut' ? pd.a : pd.axis, k: pd.k, pos: pd.pos } : null, true);
-    initOC().then(() => { ocReady = true; busy = ''; }).catch((e) => { busy = ''; error = 'OpenCascade kon niet laden: ' + e.message; });
+    initOC().then(async () => { ocReady = true; busy = ''; await restoreLast(); }).catch((e) => { busy = ''; error = 'OpenCascade kon niet laden: ' + e.message; });
   });
 
   // ---------- bestand ----------
-  async function onFile(file) {
+  async function onFile(file, restore = null) {
     if (!file) return;
+    if (!restore) await saveLast({ name: file.name, data: await file.arrayBuffer(), solid: null, mold: false, step: 1 });
     await work('STEP-bestand inlezen…', async () => {
       const ext = file.name.toLowerCase().split('.').pop();
       const shape = ext === 'stl' ? await importSTL(file) : await importSTEP(file);
@@ -195,13 +199,24 @@
         const d = [0, 1, 2].map((a) => Math.round((b.max[a] - b.min[a]) * 10) / 10);
         return { i, label: `#${i + 1}: ${d.join(' × ')} mm`, vol: measureVolume(s) };
       }).sort((a, b) => b.vol - a.vol);
-      selectSolid(solidList[0].i);
+      const want = restore?.solid;
+      selectSolid(want != null && solids[want] ? want : solidList[0].i);
     });
+  }
+  // herladen: laatste vorm opnieuw inlezen, en de maldelen opnieuw genereren als die er waren
+  async function restoreLast() {
+    const L = await loadLast();
+    if (!L?.data) return;
+    await onFile(new File([L.data], L.name), L);
+    if (!hasBase) return;
+    if (L.mold) { step = 2; showMold = true; await generate(); if (moldInfo && L.step === 3) goStep(3); }
+    else if (L.step === 2) goStep(2);
   }
   function onDrop(e) { e.preventDefault(); onFile(e.dataTransfer.files[0]); }
 
   function selectSolid(i) {
     solidIdx = i;
+    saveLast({ solid: i });
     base = solids[i];
     hasBase = true;
     const an = G.analyzeShape(base);
@@ -423,8 +438,9 @@
 
   // ---------- mal ----------
   function clearMold() {
-    moldPieces = []; parts = []; moldInfo = null; moldStale = false; selected = ''; view = 'mal'; masterCache = null;
+    moldPieces = []; parts = []; moldInfo = null; moldStale = false; selected = ''; view = 'mal'; masterCache = null; patFaces = {}; pickWall = false;
     viewer?.setPieces([], null);
+    saveLast({ mold: false });
   }
   const palette = (i) => `hsl(${(i * 47) % 360}, 38%, ${60 + (i % 3) * 7}%)`;
 
@@ -442,15 +458,16 @@
         if (f && !(f.keys?.f)) Object.assign(f, { uid: 'onder-vloer-4M', count: 1, group: res.pieces.reduce((g, q) => Math.max(g, q.group || 0), 0) + 1, extra: true }), extra = f;
       }
       moldPieces = extra ? [...res.pieces, extra] : res.pieces;
+      patFaces = {}; pickWall = false;
       const { X, Y, Z } = res.grid;
       const c = [(res.outer.min[0] + res.outer.max[0]) / 2, (res.outer.min[1] + res.outer.max[1]) / 2];
       const half = [(res.outer.max[0] - res.outer.min[0]) / 2, (res.outer.max[1] - res.outer.min[1]) / 2];
-      const list = res.pieces.map((p) => {
+      const list = res.pieces.map((p, idx) => {
         const b = G.bounds(p.shape);
         const pc = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
         const k = p.type === 'stop' ? Z.length : p.type === 'kern' ? Z.length + 1 : p.type === 'slot' ? -1.5 : p.layer;
         return {
-          uid: p.uid, color: palette(p.group), pull: p.pull, plain: p.plain && p.plain !== p.shape ? p.plain : null,
+          idx, uid: p.uid, color: palette(p.group), pull: p.pull, plain: p.plain && p.plain !== p.shape ? p.plain : null,
           mesh: p.shape.mesh({ tolerance: 0.15, angularTolerance: 0.25 }),
           edges: p.shape.meshEdges({ tolerance: 0.15, angularTolerance: 0.25 }),
           dir: [(pc[0] - c[0]) / half[0], (pc[1] - c[1]) / half[1], k * 0.8],
@@ -489,18 +506,55 @@
       });
       moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z }, pour: res.pourInfo };
       moldStale = false;
+      saveLast({ mold: true });
     });
   }
 
-  let patHM = $state(null);
-  const patOn = (uid) => !!(patHM && mold.patOn?.[uid] !== false);
-  function togglePat(uid) { mold.patOn = { ...(mold.patOn || {}), [uid]: mold.patOn?.[uid] === false }; }
-  async function onPatFile(file) {
+  // patronen (hoogtekaarten) en patroonwanden (per uniek maldeel één wand)
+  let patterns = $state([]);           // [{id, name, preview, hm, fit, tile, depth}]
+  let patFaces = $state({});           // uid -> {desc, patId, w, h, mark: {idx, start, count}}
+  let pickWall = $state(false);
+  let wallMsg = $state('');
+  let activePat = $state(null);
+  let patSeq = 0;
+  const patById = (id) => patterns.find((q) => q.id === id);
+  async function addPattern(file) {
     if (!file) return;
-    try { patHM = await loadHeightmap(file); } catch (e) { error = 'Hoogtekaart laden mislukt: ' + (e.message || e); }
+    try {
+      const hm = await loadHeightmap(file);
+      const p = { id: ++patSeq, name: file.name.replace(/\.[^.]+$/, ''), preview: hm.preview, hm, fit: true, tile: 40, depth: 1.5 };
+      patterns = [...patterns, p];
+      activePat = p.id;
+    } catch (e) { error = 'Hoogtekaart laden mislukt: ' + (e.message || e); }
   }
+  function removePattern(id) {
+    patterns = patterns.filter((q) => q.id !== id);
+    for (const k of Object.keys(patFaces)) if (patFaces[k].patId === id) patFaces[k] = { ...patFaces[k], patId: null };
+    if (activePat === id) activePat = patterns[0]?.id ?? null;
+  }
+  function showFaceMarks() { viewer?.markFaces(Object.values(patFaces).map((f) => f.mark)); }
+  function startPickWall() {
+    pickWall = !pickWall; wallMsg = '';
+    if (pickWall && view === 'master') closeMasters();
+  }
+  function onWallPick(item, hit) {
+    const piece = moldPieces[item.idx];
+    if (!piece || piece.type !== 'mal') { wallMsg = 'geen maldeel'; return; }
+    const ti = hit.faceIndex * 3;
+    const fi = item.mesh.faceGroups.findIndex((g) => ti >= g.start && ti < g.start + g.count);
+    const face = piece.shape.faces[fi];
+    const dir = DIRS.find((q) => q.a === piece.pull.a && q.s === piece.pull.s);
+    const inf = face ? wallInfo(face, piece.shape, dir, variant, (mold.patMargin || 0) + (mold.patClear || 0)) : { ok: false, msg: 'geen vlak' };
+    if (!inf.ok) { wallMsg = `${piece.uid}: ${inf.msg}`; return; }
+    const g = item.mesh.faceGroups[fi];
+    patFaces = { ...patFaces, [piece.uid]: { desc: inf.desc, patId: activePat ?? patterns[0]?.id ?? null, w: inf.w, h: inf.h, mark: { idx: item.idx, start: g.start, count: g.count } } };
+    wallMsg = '';
+    showFaceMarks();
+  }
+  function removeWall(uid) { const c = { ...patFaces }; delete c[uid]; patFaces = c; showFaceMarks(); }
   function plateMesh(pt) {
-    return patternPlate(pt.W, pt.D, patHM, { base: pt.thick, depth: mold.patDepth, tileW: mold.patTile, undercut: pt.undercut || 0 });
+    const P = patById(pt.patId);
+    return P ? patternPlate(pt.W, pt.D, P.hm, { base: pt.thick, depth: P.depth, tileW: P.tile, fit: P.fit, undercut: pt.undercut || 0, rDir: pt.rDir, upDir: pt.upDir }) : null;
   }
   const fmt = (v) => (Math.round(v * 10) / 10).toString().replace('.', ',');
   function copiesOf(uid) { return Math.max(1, Math.round(mold.motherCopiesBy?.[uid] || 1)); }
@@ -509,7 +563,7 @@
     const e = motherEstimate(p.dims, p.pull, p.volume, copiesOf(p.uid), { sil: mold.motherSil, wall: mold.motherWall, flange: mold.motherFlange, base: mold.motherBase });
     return { side: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s)?.label, size: e.size.map(Math.round), ml: e.silMl };
   }
-  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), patHM?.name, JSON.stringify(mold.patOn || {}), mold.patThick, mold.patMargin, mold.patClear, mold.patUnder].join('|'); }
+  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), JSON.stringify(Object.entries(patFaces).map(([u, f]) => [u, f.desc, !!patById(f.patId)])), mold.patThick, mold.patMargin, mold.patClear, mold.patUnder].join('|'); }
   function computeMasters() {
     const key = motherKey();
     if (masterCache?.key === key) return masterCache.rows;
@@ -517,7 +571,7 @@
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
       const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
       const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: copiesOf(p.uid), pieceVolume: p.volume, preview: true,
-        pattern: { vorm: variant, on: patOn(p.uid), margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear, undercut: mold.patUnder } });
+        pattern: patFaces[p.uid] && patById(patFaces[p.uid].patId) ? { desc: patFaces[p.uid].desc, patId: patFaces[p.uid].patId, margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear, undercut: mold.patUnder } : null });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
     masterCache = { key, rows };
@@ -543,8 +597,8 @@
         items.push({ uid: r.uid, role: 'siliconen', color: '#ef9fb3', opacity: 0.9, ...msh(r.mm.silicone), pos: [x, -2 * rowD, 0] });
         // patroonplaten in hun uitsparing in de (omgedraaide) siliconen mal
         const pt = r.mm.pattern;
-        if (pt?.on && patHM) {
-          const pm = plateMesh(pt);
+        const pm = pt?.on ? plateMesh(pt) : null;
+        if (pm) {
           for (const o of pt.at) items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: translateMesh(pm, [pt.cx + o[0], -(pt.cy + o[1]), pt.top - pt.z - pt.thick]), pos: [x, -2 * rowD, 0] });
           // en los ernaast (rij eronder), patroon naar boven
           items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: pm, pos: [x, -3 * rowD + rowD * 0.3, 0] });
@@ -593,7 +647,7 @@
     await work('Exporteren…', async () => {
       const { seams } = cutsAndSeams();
       await exportZip({ pieces: moldPieces, variant, name: fileName || 'mal',
-        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copiesBy: $state.snapshot(mold.motherCopiesBy), plate: patHM ? plateMesh : null, rows: computeMasters() } : null,
+        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copiesBy: $state.snapshot(mold.motherCopiesBy), plate: plateMesh, rows: computeMasters() } : null,
         params: { bestand: fileName, assen: $state.snapshot(axes), naden: seams, mal: $state.snapshot(mold) } });
     });
   }
@@ -853,24 +907,48 @@
             </div>
           {/if}
           <div class="card">
-            <h3>Patroonplaat</h3>
-            <label class="drop small">
-              <input type="file" accept="image/png,image/jpeg" onchange={(e) => onPatFile(e.currentTarget.files[0])} />
-              {#if patHM}<img class="hm" src={patHM.preview} alt="" /><span>{patHM.name}</span>{:else}<span>Hoogtekaart (PNG, wit = hoog op de klei)</span>{/if}
-            </label>
-            {#if patHM}
-              <div class="grid2">
-                <label>Patroonbreedte<input type="number" min="2" step="1" bind:value={mold.patTile} /></label>
-                <label>Diepte reliëf<input type="number" min="0.2" step="0.1" bind:value={mold.patDepth} /></label>
-                <label>Plaatdikte<input type="number" min="1" step="0.5" bind:value={mold.patThick} /></label>
-                <label>Rand<input type="number" min="0" step="0.5" bind:value={mold.patMargin} /></label>
-                <label title="Plaat rondom zoveel kleiner dan de uitsparing">Speling plaat<input type="number" min="0" step="0.05" bind:value={mold.patClear} /></label>
-                <label title="Uitsparing en plaat worden naar onder toe zoveel breder: de siliconen houdt de plaat vast">Achtersnede<input type="number" min="0" step="0.1" bind:value={mold.patUnder} /></label>
-              </div>
+            <div class="cardhead"><h3>Patroonplaten</h3>
+              <button class={pickWall ? 'primary small' : 'ghost small'} onclick={startPickWall}>{pickWall ? 'Klaar' : 'Wand aanduiden'}</button>
+            </div>
+            {#if wallMsg}<p class="warn">{wallMsg}</p>{/if}
+            {#if Object.keys(patFaces).length}
+              <table class="walls">
+                <thead><tr><th>Wand</th><th title="Breedte × hoogte van het patroonvlak op de klei (mm)">B × H (mm)</th><th>Patroon</th><th></th></tr></thead>
+                <tbody>
+                  {#each Object.entries(patFaces) as [uid, f]}
+                    <tr><td>{uid}</td><td><b>{fmt(f.w)} × {fmt(f.h)}</b></td>
+                      <td><select value={f.patId ?? ''} onchange={(e) => { patFaces = { ...patFaces, [uid]: { ...f, patId: Number(e.currentTarget.value) || null } }; }}>
+                        <option value="">–</option>
+                        {#each patterns as q}<option value={q.id}>{q.name}</option>{/each}
+                      </select></td>
+                      <td><button class="ghost small" onclick={() => removeWall(uid)}>✕</button></td></tr>
+                  {/each}
+                </tbody>
+              </table>
             {/if}
+            {#each patterns as q (q.id)}
+              <div class="patrow" class:on={activePat === q.id} onclick={() => (activePat = q.id)} role="presentation">
+                <img class="hm" src={q.preview} alt="" />
+                <input class="pname" bind:value={q.name} />
+                <label class="mini">diepte<input type="number" min="0.2" step="0.1" bind:value={q.depth} /></label>
+                <label class="mini"><input type="checkbox" bind:checked={q.fit} /> passend</label>
+                {#if !q.fit}<label class="mini">breedte<input type="number" min="2" step="1" bind:value={q.tile} /></label>{/if}
+                <button class="ghost small" onclick={(e) => { e.stopPropagation(); removePattern(q.id); }}>✕</button>
+              </div>
+            {/each}
+            <label class="drop small">
+              <input type="file" accept="image/png,image/jpeg" onchange={(e) => { addPattern(e.currentTarget.files[0]); e.currentTarget.value = ''; }} />
+              <span>+ patroon (PNG, wit = hoog op de klei)</span>
+            </label>
+            <div class="grid2">
+              <label>Plaatdikte<input type="number" min="1" step="0.5" bind:value={mold.patThick} /></label>
+              <label>Rand<input type="number" min="0" step="0.5" bind:value={mold.patMargin} /></label>
+              <label title="Plaat rondom zoveel kleiner dan de uitsparing">Speling plaat<input type="number" min="0" step="0.05" bind:value={mold.patClear} /></label>
+              <label title="Uitsparing en plaat worden naar onder toe zoveel breder: de siliconen houdt de plaat vast">Achtersnede<input type="number" min="0" step="0.1" bind:value={mold.patUnder} /></label>
+            </div>
           </div>
           <table class="mlist" class:computed={view === 'master'}>
-            <thead><tr><th></th><th>Onderdeel</th><th>×</th><th title="Stuks per siliconen mal">/mal</th><th>open</th><th title="Buitenmaat kader (mm)">kader</th><th title="Siliconen (ml)">ml</th><th title="Patroonvlak (mm): zichtbare maat van de patroonplaat">patroon</th></tr></thead>
+            <thead><tr><th></th><th>Onderdeel</th><th>×</th><th title="Stuks per siliconen mal">/mal</th><th>open</th><th title="Buitenmaat kader (mm)">kader</th><th title="Siliconen (ml)">ml</th></tr></thead>
             <tbody>
               {#each parts as p}
                 {@const r = p.type === 'mal' ? estOf(p) : null}
@@ -879,7 +957,7 @@
                   <td><i style="background:{p.color}"></i> {p.uid}</td><td>{p.count}</td>
                   <td>{#if p.type === 'mal'}<input class="num" type="number" min="1" max="12" step="1" value={copiesOf(p.uid)} onchange={(e) => setCopies(p.uid, e.currentTarget.value)} />{:else}–{/if}</td>
                   <td>{r ? r.side : 'print'}</td><td>{r ? r.size.slice(0, 2).join('×') : ''}</td><td>{r ? r.ml : ''}</td>
-                  <td>{#if p.type === 'mal'}{@const mr = view === 'master' ? masterCache?.rows.find((q) => q.uid === p.uid) : null}{#if patHM}<input type="checkbox" checked={mold.patOn?.[p.uid] !== false} onchange={() => togglePat(p.uid)} />{/if}{#if mr && !mr.mm.pattern}<span class="warnmark" title="geen recht holtevlak voor een plaat">✕</span>{:else if mr}<span class="patsize">{fmt(mr.mm.pattern.W)}×{fmt(mr.mm.pattern.D)}</span>{/if}{/if}</td>
+                  
                 </tr>
               {/each}
             </tbody>

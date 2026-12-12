@@ -146,11 +146,13 @@ In stap 3 rekent de kolom ml live mee met "per mal" en de moedermal-instellingen
 https://vervorm.github.io/malmaker/ wordt bij elke push naar main automatisch gebouwd (.github/workflows/pages.yml).
 Eenmalig nodig: Settings → Pages → Source: "GitHub Actions".
 
-## Patroonplaat (wandvariaties)
-Stap 3, kaart Patroonplaat: laad een hoogtekaart (PNG/JPG, bv. uit de Relief Maker van VaseStudio; wit = hoog op de klei) (per maldeel standaard aan; uitvinken in de kolom "patroon").
-- De app zoekt het grootste rechthoekige vlak aan de holtekant (ligt op de vorm). De master krijgt daar een verhoging (Rand vrij, Plaatdikte hoog), zodat de siliconen mal een uitsparing heeft.
-- Daarin past een geprinte patroonplaat (`<deel>-patroonplaat-x<n>.stl`): Plaatdikte + Diepte reliëf, Speling plaat rondom kleiner. Het patroon herhaalt met Patroonbreedte (mm).
-- Wissel de plaat voor een andere wandvariatie met dezelfde siliconen mal.
-- Hoekstukken (L-vormig holtevlak) krijgen nog geen plaat (✕ in de lijst).
-- Voorbeeld: voorbeelden/patroon-stippen.png.
-- Achtersnede (standaard 0,5 mm): uitsparing en plaat worden naar onder toe breder, zodat de siliconen de plaat vasthoudt. De lijst toont per deel de maat van het zichtbare patroonvlak (mm) om je reliëf op af te stemmen. In stap 3 ligt de plaat in de siliconen mal en los in een rij eronder.
+## Patroonplaten (wandvariaties)
+Stap 3, kaart Patroonplaten:
+- "+ patroon": laad een of meer hoogtekaarten (PNG/JPG, wit = hoog op de klei). Per patroon: naam, diepte, "passend" (beeld precies over de plaat) of herhalen met een breedte (mm).
+- "Wand aanduiden": klik in de 3D-mal op een wand aan de holtekant (plat, rechthoekig, raakt de vorm). Meteen verschijnt B × H (mm) = het zichtbare patroonvlak op de klei; stem je PNG daarop af. Kies per wand het patroon. Eén wand per uniek maldeel.
+- Het beeld staat op de klei zoals je het tekent: boven = boven (vloer: boven = +Y), van buiten bekeken.
+- De master krijgt op die wand een verhoging met achtersnede, de siliconen mal dus een uitsparing; de geprinte plaat (`<deel>-patroonplaat-x<n>.stl`) klikt erin.
+- Instellingen: Plaatdikte, Rand, Speling plaat (rondom kleiner dan de uitsparing), Achtersnede.
+
+## Herladen
+Het laatste vormbestand wordt in de browser bewaard (IndexedDB). Bij herladen leest de app het opnieuw in en genereert de maldelen opnieuw als die er waren; je komt terug in dezelfde stap. Patronen (PNG's) moet je opnieuw laden.
