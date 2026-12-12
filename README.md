@@ -135,3 +135,9 @@ Per uniek gipsdeel 3 printdelen: `bodem-met-master` en 2× dezelfde `kaderhelft`
 Stap 3 toont de lijst met maldelen; per deel "per mal" = aantal masters in één siliconen mal (raster, siliconen dikte ertussen). Parameters (stap 3):, Siliconen dikte (10), Bodem (2), Wand kader (2), Flens (25), Ribben (1), Rib hoogte (1), Speling rib (0.2).
 Afdichtribben: driehoek 45°, gelijk verdeeld over de flens (ring op de bodem, ribben/groeven op de naad). Groef = rib + speling loodrecht op de flanken. Rib hoogte wordt begrensd door bodem en wand.
 Binnenmaat kader = master + 2× siliconen; buitenmaat = binnenmaat + 2× (wand + flens); kaderhoogte = master + siliconen.
+
+## Extra vloer 4M
+Bestaat de ondervloer enkel uit delen met 3M+1F (vloer gesneden door snijvlakken), dan voegt de app `onder-vloer-4M` toe: één vloerstuk met 4 tanden voor de mal zonder herhaling (binnenste naden weg, alleen de buitenste naden per as). Het staat niet in de 3D-mal maar wel in stuklijst, moedermallen en export.
+
+## Siliconen
+In stap 3 rekent de kolom ml live mee met "per mal" en de moedermal-instellingen (schatting uit de bounding box, gelijk aan de berekende waarde voor rechthoekige delen); onderaan het totaal.

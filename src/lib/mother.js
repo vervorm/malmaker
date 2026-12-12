@@ -127,6 +127,21 @@ function diamond(h, len, at, axis) {
   if (axis === 1) b = b.rotate(-90, [0, 0, 0], [1, 0, 0]);
   return b.translate(at);
 }
+// raster van 'cnt' masters (w1 × d1) met 'gap' ertussen
+export function gridLayout(w1, d1, cnt, gap) {
+  let cols = Math.ceil(Math.sqrt(cnt)), rows = Math.ceil(cnt / cols);
+  if (w1 > d1 && cols > rows) [cols, rows] = [rows, cols]; // lange kant van het deel in de korte richting van het raster
+  return { cols, rows, W: cols * w1 + (cols - 1) * gap, D: rows * d1 + (rows - 1) * gap };
+}
+// snelle schatting zonder geometrie: maat kader en siliconen (ml) uit de bounding box van het deel
+export function motherEstimate(dims, pull, volume, cnt, o = {}) {
+  const sil = o.sil ?? 10, wt = o.wall ?? 2, fl = o.flange ?? 25, base = o.base ?? 2;
+  const a = pull.a, H = dims[a];
+  const [w1, d1] = a === 0 ? [dims[2], dims[1]] : a === 1 ? [dims[0], dims[2]] : [dims[0], dims[1]];
+  const { W, D } = gridLayout(w1, d1, cnt, o.gap ?? sil);
+  const px = W / 2 + sil, py = D / 2 + sil;
+  return { size: [2 * (px + wt + fl), 2 * (py + wt + fl), base + H + sil], silMl: Math.round(((2 * px) * (2 * py) * (H + sil) - cnt * volume) / 1000) };
+}
 export function motherMold(shape, dir, opts = {}) {
   const sil = opts.sil ?? 10, base = opts.base ?? 2, wt = opts.wall ?? 2, fl = opts.flange ?? 25;
   const n = Math.max(1, Math.round(opts.ribs ?? 1)), tol = Math.max(0, opts.ribTol ?? 0.2);
@@ -139,9 +154,7 @@ export function motherMold(shape, dir, opts = {}) {
   const w1 = mx[0] - mn[0], d1 = mx[1] - mn[1], H = mx[2] - mn[2];
   // meerdere masters in één siliconen mal: raster, 'gap' siliconen tussen de masters
   const cnt = Math.max(1, Math.round(opts.copies ?? 1)), gap = opts.gap ?? sil;
-  let cols = Math.ceil(Math.sqrt(cnt)), rows = Math.ceil(cnt / cols);
-  if (w1 > d1 && cols > rows) [cols, rows] = [rows, cols]; // lange kant van het deel in de korte richting van het raster
-  const W = cols * w1 + (cols - 1) * gap, D = rows * d1 + (rows - 1) * gap;
+  const { cols, W, D } = gridLayout(w1, d1, cnt, gap);
   let m = null;
   for (let k = 0; k < cnt; k++) {
     const c = k % cols, r = Math.floor(k / cols);

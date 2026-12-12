@@ -5,7 +5,7 @@
   import { Viewer } from './lib/viewer.js';
   import * as G from './lib/geom.js';
   import { exportZip, download } from './lib/export.js';
-  import { castAnalysis, motherMold, DIRS } from './lib/mother.js';
+  import { castAnalysis, motherMold, motherEstimate, DIRS } from './lib/mother.js';
 
   const AX = ['X', 'Y', 'Z'];
   const AXC = ['#e5484d', '#30a46c', '#0090ff'];
@@ -47,10 +47,14 @@
   const writeStore = (st) => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch {} };
   const saved0 = readStore();
   // oude moedermal-instellingen (los kader) vervangen door de nieuwe standaard (bodem + 2 kaderhelften)
-  const savedMal = { ...(saved0.mal || {}) };
-  if (savedMal.motherFlange == null) { delete savedMal.motherSil; delete savedMal.motherBase; delete savedMal.motherWall; }
-  if (savedMal.motherRibs == null) delete savedMal.motherFlange;
-  let mold = $state({ ...MOLD_DEFAULTS, ...savedMal, pourAt: null });
+  function migrateMal(m0) {
+    const m = { ...(m0 || {}) };
+    if (m.motherFlange == null) { delete m.motherSil; delete m.motherBase; delete m.motherWall; }
+    if (m.motherRibs == null) delete m.motherFlange;
+    delete m.motherCopies;
+    return m;
+  }
+  let mold = $state({ ...MOLD_DEFAULTS, ...migrateMal(saved0.mal), pourAt: null });
   let shapeKey = '';
   let restoredMsg = $state('');
   let selPlane = $state(null); // {key, kind, a, k?, pos}
@@ -125,7 +129,7 @@
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      if (data.mal) mold = { ...MOLD_DEFAULTS, ...data.mal };
+      if (data.mal) mold = { ...MOLD_DEFAULTS, ...migrateMal(data.mal) };
       mold.pourAt = null;
       if (data.assen && hasBase) { applyAxes(data.assen); clearMold(); refreshVariant(); }
       restoredMsg = `Instellingen geladen uit ${file.name}` + (data.bestand && data.bestand !== fileName ? ` (gemaakt voor ${data.bestand})` : '');
@@ -362,10 +366,10 @@
     clearTimeout(timer);
     timer = setTimeout(() => refreshVariant(), 120);
   }
-  function planOf(a) {
+  function planOf(a, noRep = false) {
     const ax = axes[a];
     const extra = ax.extra.split(/[;, ]+/).map(Number).filter((v) => ax.extra.trim() && Number.isFinite(v));
-    return G.axisPlan({ zone: null, raster: ax.raster, align: ax.align, offset: ax.offset, planes: ax.planes.map((p) => ({ pos: p.pos, count: p.count })), extra });
+    return G.axisPlan({ zone: null, raster: ax.raster, align: ax.align, offset: ax.offset, planes: ax.planes.map((p) => ({ pos: p.pos, count: noRep ? 0 : p.count })), extra });
   }
   function cutsAndSeams() {
     const cuts = [], seams = [];
@@ -427,7 +431,15 @@
     await work('Maldelen en locks genereren…', async () => {
       const { seams } = cutsAndSeams();
       const res = G.buildMold(variant, { ...mold, pourAt: null, seams });
-      moldPieces = res.pieces;
+      // vloer enkel in 3M+1F-delen: extra vloer uit één stuk (4M) voor de mal zonder herhaling
+      let extra = null;
+      const floors = res.pieces.filter((p) => p.plan === 'vloer');
+      if (floors.length && floors.every((p) => (p.keys?.f || 0) > 0) && base) {
+        const r2 = G.buildMold(base, { ...mold, closed: false, pourAt: null, seams: [0, 1, 2].map((a) => { const q = planOf(a, true).seams; return a < 2 && q.length > 2 ? [q[0], q[q.length - 1]] : q; }) });
+        const f = r2.pieces.find((p) => p.plan === 'vloer');
+        if (f && !(f.keys?.f)) Object.assign(f, { uid: 'onder-vloer-4M', count: 1, group: res.pieces.reduce((g, q) => Math.max(g, q.group || 0), 0) + 1, extra: true }), extra = f;
+      }
+      moldPieces = extra ? [...res.pieces, extra] : res.pieces;
       const { X, Y, Z } = res.grid;
       const c = [(res.outer.min[0] + res.outer.max[0]) / 2, (res.outer.min[1] + res.outer.max[1]) / 2];
       const half = [(res.outer.max[0] - res.outer.min[0]) / 2, (res.outer.max[1] - res.outer.min[1]) / 2];
@@ -450,13 +462,14 @@
       viewer.showPieces(showMold);
       viewer.setVormOpacity(showMold ? 0.35 : 1);
       viewer.setPlanes([], null);
-      parts = G.partsList(res.pieces).map((p) => {
-        const item = list.find((q) => q.uid === p.uid);
+      parts = G.partsList(moldPieces).map((p) => {
+        const item = list.find((q) => q.uid === p.uid)
+          || { mesh: p.shape.mesh({ tolerance: 0.15, angularTolerance: 0.25 }), pull: p.pull, plain: p.plain && p.plain !== p.shape ? p.plain : null };
         let cast = null;
         if (p.type === 'mal') {
           const d = undercutOf(item.mesh, item);
           const r = { dirs: [d] };
-          const piece0 = res.pieces.find((q) => q.uid === p.uid);
+          const piece0 = moldPieces.find((q) => q.uid === p.uid);
           let why = '';
           if (d.vol >= 20) {
             // waar zit het? bereik langs de losrichting van de blokkerende vlakken
@@ -470,7 +483,7 @@
             ? { level: 'ok', text: 'gietbaar', dir: d.label, side: sideName(piece0, d, res.outer) }
             : { level: 'zwaar', text: `niet gietbaar: ondersnijding ${d.vol < 100 ? Math.round(d.vol) + " mm³" : (d.vol / 1000).toFixed(1) + " cm³"}, tot ${d.maxDepth.toFixed(0)} mm diep`, why, dir: d.label, side: sideName(piece0, d, res.outer) };
         }
-        return { uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, volume: p.volume, type: p.type, keys: p.keys, cast, color: palette(res.pieces.find((q) => q.uid === p.uid).group) };
+        return { uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, volume: p.volume, type: p.type, pull: p.pull, keys: p.keys, cast, color: palette(moldPieces.find((q) => q.uid === p.uid).group) };
       });
       moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z }, pour: res.pourInfo };
       moldStale = false;
@@ -479,6 +492,10 @@
 
   function copiesOf(uid) { return Math.max(1, Math.round(mold.motherCopiesBy?.[uid] || 1)); }
   function setCopies(uid, v) { mold.motherCopiesBy = { ...(mold.motherCopiesBy || {}), [uid]: Math.max(1, Math.min(12, Math.round(Number(v) || 1))) }; }
+  function estOf(p) {
+    const e = motherEstimate(p.dims, p.pull, p.volume, copiesOf(p.uid), { sil: mold.motherSil, wall: mold.motherWall, flange: mold.motherFlange, base: mold.motherBase });
+    return { side: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s)?.label, size: e.size.map(Math.round), ml: e.silMl };
+  }
   function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {})].join('|'); }
   function computeMasters() {
     const key = motherKey();
@@ -815,15 +832,16 @@
             <thead><tr><th></th><th></th><th>Onderdeel</th><th>×</th><th title="Stuks per siliconen mal">per mal</th><th>open</th><th title="Buitenmaat kader (mm)">kader</th><th title="Siliconen (ml)">ml</th></tr></thead>
             <tbody>
               {#each parts as p}
-                {@const r = view === 'master' ? masterRows.find((q) => q.uid === p.uid) : null}
+                {@const r = p.type === 'mal' ? estOf(p) : null}
                 <tr>
                   <td><button class="eye" class:off={hiddenUids.includes(p.uid)} onclick={() => toggleUid(p.uid)}>{hiddenUids.includes(p.uid) ? '◌' : '👁'}</button></td>
                   <td><i style="background:{p.color}"></i></td><td>{p.uid}</td><td>{p.count}</td>
                   <td>{#if p.type === 'mal'}<input class="num" type="number" min="1" max="12" step="1" value={copiesOf(p.uid)} onchange={(e) => setCopies(p.uid, e.currentTarget.value)} />{:else}–{/if}</td>
-                  <td>{r ? r.side : ''}</td><td>{r ? r.size.slice(0, 2).join('×') : ''}</td><td>{r ? r.ml : ''}</td>
+                  <td>{r ? r.side : 'print'}</td><td>{r ? r.size.slice(0, 2).join('×') : ''}</td><td>{r ? r.ml : ''}</td>
                 </tr>
               {/each}
             </tbody>
+            <tfoot><tr><td colspan="7">siliconen totaal</td><td><b>{parts.filter((q) => q.type === 'mal').reduce((t, q) => t + estOf(q).ml, 0)}</b></td></tr></tfoot>
           </table>
             <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
             <button class="ghost" onclick={() => goStep(2)}>← Terug naar de maldelen</button>
