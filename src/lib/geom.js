@@ -185,23 +185,53 @@ export function stretch(shape, axis, pos, L) {
   return res;
 }
 
-// Pas alle verlengingen toe (per as, van hoog naar laag zodat posities kloppen).
-export function makeVariant(shape, cuts) {
-  let s = shape;
-  const sorted = [...cuts].filter((c) => c.count > 0).sort((p, q) => q.cut - p.cut);
-  for (const c of sorted) s = stretch(s, c.axis, c.cut, c.count * c.raster);
-  return s;
+// Dupliceer het stuk tussen a en b n keer (ingevoegd achter b). Werkt ook als dat stuk niet prismatisch is.
+export function duplicate(shape, axis, a, b, n) {
+  if (!n) return shape;
+  const bb = bounds(shape);
+  const total = safeVol(shape);
+  const lo = shape.clone().intersect(boxAlong(axis, bb.min[axis] - 1, b, bb, 2));
+  const hi = shape.clone().intersect(boxAlong(axis, b, bb.max[axis] + 1, bb, 2));
+  const mid = shape.clone().intersect(boxAlong(axis, a, b, bb, 2));
+  if (Math.abs(safeVol(lo) + safeVol(hi) - total) > total * 1e-3 || safeVol(mid) <= 0) {
+    throw new Error(`OpenCascade kon de vorm niet snijden tussen ${'xyz'[axis]} = ${a} en ${b}. Verschuif een snijvlak iets.`);
+  }
+  const L = b - a;
+  const mv = (d) => { const v = [0, 0, 0]; v[axis] = d; return v; };
+  let res = lo;
+  for (let k = 1; k <= n; k++) res = res.fuse(mid.clone().translate(mv(k * L)));
+  res = res.fuse(hi.translate(mv(n * L)));
+  try { res = res.simplify(); } catch { /* ok */ }
+  return res;
 }
 
-// ---------- naden ----------
-// Naden per as: herhaalzone opgedeeld in rasters, rest volgens uitlijning.
-export function seamsForAxis(cfg) {
+// Verschil in doorsnede tussen twee vlakken (0 = gelijk): bij dupliceren moet dat ~0 zijn, anders ontstaat een trede.
+export function sectionDiff(shape, axis, a, b) {
+  const bb = bounds(shape);
+  const slab = (x) => safeVol(shape.clone().intersect(boxAlong(axis, x - 0.05, x + 0.05, bb, 2)));
+  const A = slab(a), B = slab(b);
+  return Math.abs(A - B) / Math.max(A, B, 1e-9);
+}
+
+// Plan per as. Eén snijvlak: herhalen = recht stuk van 'raster' invoegen in dat vlak.
+// Twee of meer snijvlakken: herhalen = de ruimte tussen twee vlakken dupliceren (count op het eerste vlak).
+export function axisPlan(cfg) {
   const R = cfg.raster;
   const planes = (cfg.planes || []).slice().sort((p, q) => p.pos - q.pos);
-  const shift = (x, incl) => planes.reduce((s, p) => s + ((incl ? p.pos <= x + EPS : p.pos < x - EPS) ? p.count * R : 0), 0);
+  const multi = planes.length >= 2;
+  const ins = [];
+  if (!multi) {
+    for (const p of planes) if (p.count > 0) ins.push({ kind: 'stretch', at: p.pos, L: p.count * R, cut: p.pos, count: p.count, raster: R });
+  } else {
+    for (let k = 0; k < planes.length - 1; k++) {
+      const a = planes[k].pos, b = planes[k + 1].pos;
+      if (planes[k].count > 0 && b - a > EPS) ins.push({ kind: 'dup', at: b, a, b, n: planes[k].count, L: planes[k].count * (b - a) });
+    }
+  }
+  const shift = (x, incl) => ins.reduce((t, q) => t + ((incl ? q.at <= x + EPS : q.at < x - EPS) ? q.L : 0), 0);
   const out = [];
   let zoneRaster = false;
-  if (cfg.zone) {
+  if (cfg.zone && !multi) {
     const [a, b] = cfg.zone;
     const a2 = a + shift(a, false), b2 = b + shift(b, true);
     const W = b2 - a2;
@@ -213,14 +243,35 @@ export function seamsForAxis(cfg) {
       for (let i = 0; i <= n; i++) out.push(r1(start + i * R + (cfg.offset || 0)));
     }
   }
-  for (const p of planes) {
-    const inZone = zoneRaster && p.pos >= cfg.zone[0] - EPS && p.pos <= cfg.zone[1] + EPS;
-    if (inZone) continue;
-    const p2 = p.pos + shift(p.pos, false);
-    for (let k = 0; k <= p.count; k++) out.push(r1(p2 + k * R));
+  if (!multi) {
+    for (const p of planes) {
+      const inZone = zoneRaster && p.pos >= cfg.zone[0] - EPS && p.pos <= cfg.zone[1] + EPS;
+      if (inZone) continue;
+      const p2 = p.pos + shift(p.pos, false);
+      for (let k = 0; k <= p.count; k++) out.push(r1(p2 + k * R));
+    }
+  } else {
+    for (const p of planes) out.push(r1(p.pos + shift(p.pos, true)));
+    for (const q of ins) for (let k = 0; k < q.n; k++) out.push(r1(q.b + shift(q.b, false) + k * (q.b - q.a)));
   }
-  return [...new Set([...out, ...(cfg.extra || [])])].sort((p, q) => p - q);
+  const seams = [...new Set([...out, ...(cfg.extra || [])])].sort((p, q) => p - q);
+  return { multi, ins, seams, shift, toVariant: (x) => x + shift(x, multi) };
 }
+
+// Pas alle verlengingen/duplicaties toe (van hoog naar laag zodat posities kloppen).
+export function makeVariant(shape, ops) {
+  let s = shape;
+  const sorted = [...ops].sort((p, q) => (q.at ?? q.cut) - (p.at ?? p.cut));
+  for (const c of sorted) {
+    if (c.kind === 'dup') s = duplicate(s, c.axis, c.a, c.b, c.n);
+    else if (c.count > 0) s = stretch(s, c.axis, c.cut, c.count * c.raster);
+  }
+  return s;
+}
+
+// ---------- naden ----------
+// Naden per as: herhaalzone opgedeeld in rasters, rest volgens uitlijning.
+export function seamsForAxis(cfg) { return axisPlan(cfg).seams; }
 
 // ---------- maldelen ----------
 const LAYER_NAMES = (nLayers, closed) => Array.from({ length: nLayers }, (_, i) => {

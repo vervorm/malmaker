@@ -113,3 +113,10 @@ doormidden → stadionvorm).
 - **Afschuining buitenhoeken** staat nu standaard op 0: een schuine hoek geeft een siliconen lip boven het hoekstuk.
 - Het gietgat in het deksel is recht (geen kegel): een kegel is ofwel niet gietbaar ofwel krijg je de stop er niet in.
 - De masters en siliconen mallen volgen de vaste losrichting.
+
+## Drie stappen (12 dec)
+De app werkt in drie stappen, bovenaan aan te klikken: **1 Vlakken** (vorm, snijvlakken, herhaling) → **2 Maldelen** (malinstellingen, maldelen worden automatisch gemaakt, stuklijst, export) → **3 Moedermallen** (masters en siliconen mallen per uniek deel, export).
+
+Herhalen per as:
+- **Eén snijvlak**: raster en teller werken op dat vlak; er wordt een recht stuk van n × raster ingevoegd.
+- **Twee of meer snijvlakken**: geen raster meer; tussen elk paar vlakken staat een teller en die *ruimte* wordt n keer gedupliceerd (ook als ze niet prismatisch is). Verschilt de doorsnede in beide vlakken meer dan 1%, dan waarschuwt de app (trede). Wisselen tussen beide modi zet de tellers op 0.

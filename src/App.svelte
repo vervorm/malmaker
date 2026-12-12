@@ -60,6 +60,15 @@
   let showZones = $state(true);
   let showUndercut = $state(true);
   let view = $state('mal'); // 'mal' | 'master'
+  let gapWarn = $state({});
+  let step = $state(1); // 1 vlakken · 2 maldelen · 3 moedermallen
+  async function goStep(n) {
+    if (n === step) return;
+    if (step === 3 && view === 'master') closeMasters();
+    step = n;
+    if (n === 2 && hasBase && (!moldInfo || moldStale)) await generate();
+    if (n === 3) await openMasters();
+  }
   let hiddenUids = $state([]);
   let hiddenRoles = $state([]);
   let masterRows = $state([]);
@@ -130,7 +139,9 @@
     if (sp.kind === 'cut') {
       const pl = ax.planes[sp.k]; if (!pl) return '';
       const z = zoneOf(sp.a, pl.pos);
-      return `Snijvlak ${AX[sp.a]} = ${pl.pos} mm` + (pl.count ? `, ${pl.count}× herhaald (+${pl.count * ax.raster} mm)` : ', niet herhaald (enkel naad)') + (z ? `, in rechte zone ${z.zone[0]} … ${z.zone[1]}` : ', buiten een rechte zone') + '.';
+      const multi = ax.planes.length >= 2, nx = ax.planes[sp.k + 1];
+      const rep = multi ? (nx && pl.count ? `, ruimte tot ${nx.pos} ${pl.count}× gedupliceerd (+${Math.round(pl.count * (nx.pos - pl.pos) * 10) / 10} mm)` : '') : (pl.count ? `, ${pl.count}× herhaald (+${pl.count * ax.raster} mm)` : ', niet herhaald (enkel naad)');
+      return `Snijvlak ${AX[sp.a]} = ${pl.pos} mm` + rep + (z ? `, in rechte zone ${z.zone[0]} … ${z.zone[1]}` : ', buiten een rechte zone') + '.';
     }
     const ex = ax.extra.split(/[;, ]+/).map(Number);
     return `Malnaad ${AX[sp.a]} = ${Math.round(sp.pos * 100) / 100} mm` + (ex.includes(Math.round(sp.pos * 1000) / 1000) ? ' (extra naad).' : ' (uit het raster van ' + ax.raster + ' mm).');
@@ -223,21 +234,21 @@
     const sg = suggestions[a][idx];
     if (sg.kind === 'zone') {
       ax.choice = idx; ax.zone = [...sg.zone];
-      if (!ax.planes.some((p) => p.pos >= sg.zone[0] - 1e-6 && p.pos <= sg.zone[1] + 1e-6)) ax.planes = [...ax.planes, newPlane(sg.cut)];
+      if (!ax.planes.some((p) => p.pos >= sg.zone[0] - 1e-6 && p.pos <= sg.zone[1] + 1e-6)) setPlanes(a, [...ax.planes, newPlane(sg.cut)]);
     } else {
       // voorgesteld los vlak (bv. door het midden): toevoegen aan de lijst
       ax.choice = -1;
-      if (!ax.planes.some((p) => Math.abs(p.pos - sg.cut) < 1e-6)) ax.planes = [...ax.planes, newPlane(sg.cut, sg.valid, sg.valid ? '' : sg.label)];
+      if (!ax.planes.some((p) => Math.abs(p.pos - sg.cut) < 1e-6)) setPlanes(a, [...ax.planes, newPlane(sg.cut, sg.valid, sg.valid ? '' : sg.label)]);
     }
     changed();
   }
-  function onPlanePos(a, pl) { validate(a, pl); changed(); }
-  function removePlane(a, k) { selPlane = null; axes[a].planes = axes[a].planes.filter((_, i) => i !== k); changed(); }
+  function onPlanePos(a, pl) { validate(a, pl); setPlanes(a, axes[a].planes); changed(); }
+  function removePlane(a, k) { selPlane = null; setPlanes(a, axes[a].planes.filter((_, i) => i !== k)); changed(); }
   function addPlaneAt(a, pos) {
     const ax = axes[a];
     if (ax.planes.some((p) => Math.abs(p.pos - pos) < 0.05)) return false;
     const pl = newPlane(pos); validate(a, pl);
-    ax.planes = [...ax.planes, pl].sort((p, q) => p.pos - q.pos);
+    setPlanes(a, [...ax.planes, pl]);
     return true;
   }
 
@@ -321,8 +332,7 @@
   }
   // positie van een basis-snijvlak in de getoonde variant
   function toVariant(a, pos) {
-    const ax = axes[a];
-    return pos + ax.planes.filter((p) => p.pos < pos - 1e-9).reduce((s2, p) => s2 + p.count * ax.raster, 0);
+    return planOf(a).toVariant(pos);
   }
   function applyPlane(a, posV, tilt = 0) {
     const pos = toBase(a, Math.round(posV * 100) / 100);
@@ -344,15 +354,27 @@
     clearTimeout(timer);
     timer = setTimeout(() => refreshVariant(), 120);
   }
+  function planOf(a) {
+    const ax = axes[a];
+    const extra = ax.extra.split(/[;, ]+/).map(Number).filter((v) => ax.extra.trim() && Number.isFinite(v));
+    return G.axisPlan({ zone: ax.zone ? [...ax.zone] : null, raster: ax.raster, align: ax.align, offset: ax.offset, planes: ax.planes.map((p) => ({ pos: p.pos, count: p.count })), extra });
+  }
   function cutsAndSeams() {
     const cuts = [], seams = [];
     axes.forEach((ax, a) => {
-      const extra = ax.extra.split(/[;, ]+/).map(Number).filter((v) => ax.extra.trim() && Number.isFinite(v));
-      const planes = ax.planes.map((p) => ({ pos: p.pos, count: p.count }));
-      seams.push(G.seamsForAxis({ zone: ax.zone ? [...ax.zone] : null, raster: ax.raster, align: ax.align, offset: ax.offset, planes, extra }));
-      for (const p of planes) if (p.count > 0) cuts.push({ axis: a, cut: p.pos, count: p.count, raster: ax.raster });
+      const pl = planOf(a);
+      seams.push(pl.seams);
+      for (const q of pl.ins) cuts.push({ ...q, axis: a });
     });
     return { cuts, seams };
+  }
+  // 1 vlak: herhalen met raster; 2+ vlakken: ruimte ertussen dupliceren. Bij wisselen tellers op 0.
+  function setPlanes(a, list) {
+    const ax = axes[a];
+    const was = ax.planes.length >= 2, now = list.length >= 2;
+    list = list.slice().sort((p, q) => p.pos - q.pos);
+    if (was !== now) list.forEach((p) => (p.count = 0));
+    ax.planes = list;
   }
   function refreshVariant(markStale = true) {
     if (!base) return;
@@ -360,6 +382,8 @@
       error = '';
       const { cuts, seams } = cutsAndSeams();
       variant = G.makeVariant(base, cuts);
+      gapWarn = {};
+      for (const c of cuts) if (c.kind === 'dup') { const d = G.sectionDiff(base, c.axis, c.a, c.b); if (d > 0.01) gapWarn[`${c.axis}:${c.a}`] = Math.round(d * 100); }
       const bb = G.bounds(variant);
       const m = variant.mesh({ tolerance: 0.1, angularTolerance: 0.2 });
       const e = variant.meshEdges({ tolerance: 0.1, angularTolerance: 0.2 });
@@ -374,9 +398,8 @@
       axes.forEach((ax, a) => {
         if (!ax.zone) return;
         const [z0, z1] = ax.zone;
-        const L = ax.planes.filter((p) => p.pos >= z0 - 1e-6 && p.pos <= z1 + 1e-6).reduce((s2, p) => s2 + p.count * ax.raster, 0);
-        const a0 = toVariant(a, z0);
-        zones.push({ axis: a, a: a0, b: a0 + (z1 - z0) + L });
+        const pl = planOf(a);
+        zones.push({ axis: a, a: z0 + pl.shift(z0, false), b: z1 + pl.shift(z1, true) });
       });
       viewer.setZones(showZones && !(moldPieces.length && showMold) ? zones : [], bb);
       variantInfo = {
@@ -544,8 +567,14 @@
       <p>Van STEP-vorm naar modulaire gipsmaldelen</p>
     </header>
 
+    <nav class="steps">
+      <button class:on={step === 1} onclick={() => goStep(1)}><b>1</b> Vlakken</button>
+      <button class:on={step === 2} disabled={!hasBase || !!busy} onclick={() => goStep(2)}><b>2</b> Maldelen</button>
+      <button class:on={step === 3} disabled={!moldInfo || moldStale || !!busy} onclick={() => goStep(3)}><b>3</b> Moedermallen</button>
+    </nav>
+    {#if step === 1}
     <section>
-      <h2>1 · Vorm</h2>
+      <h2>Vorm</h2>
       <label class="drop" ondragover={(e) => e.preventDefault()} ondrop={onDrop}>
         <input type="file" accept=".step,.stp,.stl" disabled={!ocReady} onchange={(e) => onFile(e.currentTarget.files[0])} />
         <span>{fileName ? fileName : 'Kies of sleep een STEP-bestand (STL als noodoptie)'}</span>
@@ -569,10 +598,12 @@
         <p class="muted">Variant: {variantInfo.dims.join(' × ')} mm</p>
       {/if}
     </section>
+    {/if}
 
     {#if hasBase}
+      {#if step === 1}
       <section>
-        <h2 class="hrow">2 · Snijvlakken en herhaling <button class="ghost small" onclick={resetAxes} title="Opgeslagen snijvlakken voor deze vorm vergeten en opnieuw voorstellen">opnieuw</button></h2>
+        <h2 class="hrow">Snijvlakken en herhaling <button class="ghost small" onclick={resetAxes} title="Opgeslagen snijvlakken voor deze vorm vergeten en opnieuw voorstellen">opnieuw</button></h2>
         <div class="pickbar">
           {#if !picking}
             <button onclick={() => startPick({ type: '3pt' })}>Snijvlakken tekenen met 3 punten</button>
@@ -602,22 +633,37 @@
               <button class="ptbtn" title="Snijvlak toevoegen door een punt van de vorm" disabled={picking} onclick={() => startPick({ type: '1pt', axis: a })}>+ punt</button>
             </div>
             {#each ax.planes as pl, k}
+              {@const multi = ax.planes.length >= 2}
               <div class="plane" class:sel={selPlane?.key === `c${a}:${k}`} onpointerdown={() => selectPlane({ key: `c${a}:${k}`, kind: 'cut', a, k })}>
                 <span>vlak</span>
                 <input type="number" step="0.5" bind:value={pl.pos} onchange={() => onPlanePos(a, pl)} />
-                <span class="stepper">
-                  <button onclick={() => { pl.count = Math.max(0, pl.count - 1); changed(); }}>−</button>
-                  <b title="herhalingen">+{pl.count}</b>
-                  <button onclick={() => { pl.count += 1; changed(); }}>+</button>
-                </span>
+                {#if !multi}
+                  <span class="stepper" title="Herhalen: recht stuk van 1 raster invoegen in dit vlak">
+                    <button onclick={() => { pl.count = Math.max(0, pl.count - 1); changed(); }}>−</button>
+                    <b title="herhalingen">+{pl.count}</b>
+                    <button onclick={() => { pl.count += 1; changed(); }}>+</button>
+                  </span>
+                {:else}<span></span>{/if}
                 <button class="ghost x" title="Vlak verwijderen" onclick={() => removePlane(a, k)}>✕</button>
               </div>
               {#if !pl.valid}<p class="warn">Vlak {pl.pos}: {pl.note}. Een ingevoegd stuk sluit hier niet zonder knik aan.</p>{/if}
+              {#if multi && k < ax.planes.length - 1}
+                {@const L = Math.round((ax.planes[k + 1].pos - pl.pos) * 10) / 10}
+                <div class="gap">
+                  <span>ruimte {pl.pos} … {ax.planes[k + 1].pos} ({L} mm)</span>
+                  <span class="stepper" title="Hoe vaak deze ruimte extra wordt ingevoegd">
+                    <button onclick={() => { pl.count = Math.max(0, pl.count - 1); changed(); }}>−</button>
+                    <b>+{pl.count}</b>
+                    <button onclick={() => { pl.count += 1; changed(); }}>+</button>
+                  </span>
+                </div>
+                {#if pl.count && gapWarn[`${a}:${pl.pos}`]}<p class="warn">De doorsnede in vlak {pl.pos} en {ax.planes[k + 1].pos} verschilt {gapWarn[`${a}:${pl.pos}`]}%: de gedupliceerde ruimte sluit niet naadloos aan (trede).</p>{/if}
+              {/if}
             {/each}
             {#if ax.zone || ax.planes.length}
               <div class="grid2">
-                <label>Raster (mm)<input type="number" min="5" step="5" bind:value={ax.raster} onchange={changed} /></label>
-                {#if ax.zone}
+                {#if ax.planes.length < 2}<label>Raster (mm)<input type="number" min="5" step="5" bind:value={ax.raster} onchange={changed} /></label>{/if}
+                {#if ax.zone && ax.planes.length < 2}
                   <label>Rest naar
                     <select bind:value={ax.align} onchange={changed}>
                       <option value="begin">einde (+)</option><option value="midden">beide kanten</option><option value="einde">begin (−)</option>
@@ -627,17 +673,20 @@
                 {/if}
                 <label>Extra naden<input type="text" placeholder="bv. -2; 40" bind:value={ax.extra} onchange={changed} /></label>
               </div>
-              <p class="muted">{ax.zone ? `Zone ${ax.zone[0]} … ${ax.zone[1]} · ` : ''}naden: {variantInfo?.seams[a].join(', ') || '–'}</p>
+              <p class="muted">{ax.planes.length >= 2 ? 'Twee of meer vlakken: herhalen = de ruimte tussen twee vlakken dupliceren · ' : ax.zone ? `Zone ${ax.zone[0]} … ${ax.zone[1]} · ` : ''}naden: {variantInfo?.seams[a].join(', ') || '–'}</p>
             {:else}
               <label class="row small">Extra naden<input type="text" placeholder="bv. 0" bind:value={ax.extra} onchange={changed} /></label>
             {/if}
           </div>
         {/each}
         <button class="ghost" onclick={exportVariant}>Variant als STEP</button>
+        <button class="next" onclick={() => goStep(2)}>Volgende: maldelen maken →</button>
       </section>
+      {/if}
 
+      {#if step === 2}
       <section>
-        <h2 class="hrow">3 · Mal <button class="ghost small" onclick={resetMold} title="Alle malinstellingen terug naar de standaardwaarden">standaard</button></h2>
+        <h2 class="hrow">Mal <button class="ghost small" onclick={resetMold} title="Alle malinstellingen terug naar de standaardwaarden">standaard</button></h2>
         <div class="grid2">
           <label>Wanddikte<input type="number" bind:value={mold.wall} /></label>
           <label>Vloerdikte<input type="number" bind:value={mold.floor} /></label>
@@ -688,10 +737,12 @@
         <button class="primary" disabled={!!busy} onclick={generate}>{moldInfo ? 'Maldelen opnieuw genereren' : 'Maldelen genereren'}</button>
         {#if moldStale}<p class="warn">De variant is gewijzigd; genereer de maldelen opnieuw.</p>{/if}
       </section>
+      {/if}
 
       {#if moldInfo}
         <section>
-          <h2>4 · Stuklijst</h2>
+          {#if step === 2}
+          <h2>Stuklijst</h2>
           <p class="muted">{moldInfo.total} maldelen, {moldInfo.unique} unieke ({(moldInfo.ms / 1000).toFixed(1)} s). Klik om te markeren.</p>
           <table>
             <thead><tr><th></th><th></th><th>Onderdeel</th><th>×</th><th>Maat (mm)</th><th>M/F</th><th title="Gietbaarheid in een open siliconen moedermal">Giet</th></tr></thead>
@@ -716,7 +767,10 @@
               <ul>{#each moldInfo.log as l}<li>{l}</li>{/each}</ul>
             </details>
           {/if}
-          <h3>Moedermallen</h3>
+            <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
+            <button class="next" onclick={() => goStep(3)}>Volgende: moedermallen bekijken →</button>
+          {:else}
+          <h2>Moedermallen</h2>
           <label class="row"><input type="checkbox" bind:checked={mold.motherExport} /> Moedermal per uniek gipsdeel meeëxporteren</label>
           {#if mold.motherExport}
             <div class="grid2">
@@ -726,10 +780,8 @@
             </div>
             <p class="muted">Per deel: de master op een bodemplaat (open gipsvlak tegen de bodem, in de beste richting) en een los kader dat rond de bodemplaat schuift. Het siliconenvolume staat in de stuklijst.</p>
           {/if}
-          {#if view === 'mal'}
-            <button onclick={openMasters}>Masters en siliconen mallen bekijken</button>
-          {:else}
-            <button onclick={closeMasters}>Terug naar de mal</button>
+          <button class="ghost" disabled={!!busy} onclick={openMasters}>Opnieuw berekenen met deze instellingen</button>
+          {#if view === 'master'}
             <table class="small">
               <thead><tr><th></th><th>Onderdeel</th><th>open</th><th>kader (mm)</th><th>siliconen</th></tr></thead>
               <tbody>
@@ -740,7 +792,9 @@
             </table>
             <p class="muted">Per rij: gipsdeel zoals gegoten (open gipsvlak boven) · master op bodemplaat met kader · siliconen mal (omgedraaid, holte boven).</p>
           {/if}
-          <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
+            <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
+            <button class="ghost" onclick={() => goStep(2)}>← Terug naar de maldelen</button>
+          {/if}
         </section>
       {/if}
     {/if}

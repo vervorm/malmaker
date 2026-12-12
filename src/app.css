@@ -71,3 +71,10 @@ p.small { font-size: 12px; }
 button.eye { border: none; background: none; padding: 0 2px; font-size: 13px; line-height: 1; cursor: pointer; }
 button.eye.off { opacity: 0.45; }
 table.small { font-size: 12px; margin-top: 8px; }
+.gap { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 2px 0 2px 34px; padding: 4px 8px; border-left: 3px solid var(--c, #999); background: color-mix(in srgb, var(--c, #999) 8%, transparent); border-radius: 0 6px 6px 0; font-size: 12px; color: var(--muted); }
+.steps { display: flex; gap: 4px; margin: 0 0 12px; position: sticky; top: -14px; z-index: 2; background: var(--panel); padding: 6px 0; }
+.steps button { flex: 1; padding: 8px 4px; border-radius: 8px; font-size: 13px; }
+.steps button b { display: inline-block; width: 18px; height: 18px; line-height: 18px; border-radius: 50%; background: var(--muted); color: #fff; font-size: 11px; margin-right: 4px; }
+.steps button.on { background: var(--ink); color: #fff; }
+.steps button.on b { background: #fff; color: var(--ink); }
+button.next { width: 100%; margin-top: 12px; padding: 10px; font-weight: 600; }
