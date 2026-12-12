@@ -583,7 +583,7 @@
         </label>
       {/if}
       <div class="pickbar">
-        <span class="muted">Instellingen worden automatisch onthouden.</span>
+        <span></span>
         <span>
           <button disabled={!hasBase} onclick={saveSettingsFile} title="Snijvlakken, naden en malinstellingen als .json bewaren">Bewaar…</button>
           <label class="btnlike" title="Een .malmaker.json of instellingen.json uit een export laden">Laad…<input type="file" accept=".json" hidden onchange={(e) => { loadSettingsFile(e.currentTarget.files[0]); e.currentTarget.value = ''; }} /></label>
@@ -609,7 +609,7 @@
           {/if}
         </div>
         {#if pickMsg && !picking}<p class="muted">{pickMsg}</p>{/if}
-        {#if selPlane && planeText(selPlane)}<p class="selinfo" style="--c:{AXC[selPlane.a]}">{planeText(selPlane)} <button class="ghost x" onclick={() => selectPlane(null)}>✕</button></p>{:else if !picking}<p class="muted small">Tip: klik een vlak in de 3D-weergave om te zien welk snijvlak of welke naad het is.</p>{/if}
+        {#if selPlane && planeText(selPlane)}<p class="selinfo" style="--c:{AXC[selPlane.a]}">{planeText(selPlane)} <button class="ghost x" onclick={() => selectPlane(null)}>✕</button></p>{/if}
 
         {#each axes as ax, a}
           <div class="axis" data-a={a} style="--c:{AXC[a]}">
@@ -654,7 +654,7 @@
                 {#if ax.planes.length < 2}<label>Raster (mm)<input type="number" min="5" step="5" bind:value={ax.raster} onchange={changed} /></label>{/if}
                 <label>Extra naden<input type="text" placeholder="bv. -2; 40" bind:value={ax.extra} onchange={changed} /></label>
               </div>
-              <p class="muted">{ax.planes.length >= 2 ? 'Twee of meer vlakken: herhalen = de ruimte tussen twee vlakken dupliceren · ' : 'Eén vlak: herhalen = recht stuk van 1 raster invoegen · '}naden: {variantInfo?.seams[a].join(', ') || '–'}</p>
+              <p class="muted">naden: {variantInfo?.seams[a].join(', ') || '–'}</p>
             {:else}
               <label class="row small">Extra naden<input type="text" placeholder="bv. 0" bind:value={ax.extra} onchange={changed} /></label>
             {/if}
@@ -734,7 +734,6 @@
               <label title="De tand stopt op deze afstand van de vorm en komt nooit in de holte">Afstand tot holte (mm)<input type="number" min="3" step="0.5" bind:value={mold.tgDist} /></label>
               <label title="Speling tussen tand en groef">Speling (mm)<input type="number" step="0.05" bind:value={mold.clearance} /></label>
             </div>
-            <details class="help"><summary>Hoe zit de tand?</summary>Ronde kop en schuine flanken, in de losrichting, open aan de buitenkant (het open gipsvlak) en stoppend op 'afstand tot holte'. Tand altijd rechts (van buiten bekeken) en naar boven; bij een gesloten mal draagt het dak de tand.</details>
           {/if}
         </div>
 
@@ -748,7 +747,7 @@
         <section>
           {#if step === 2}
           <h2>Stuklijst</h2>
-          <p class="muted">{moldInfo.total} maldelen, {moldInfo.unique} unieke ({(moldInfo.ms / 1000).toFixed(1)} s). Klik om te markeren.</p>
+          <p class="muted">{moldInfo.total} maldelen, {moldInfo.unique} unieke ({(moldInfo.ms / 1000).toFixed(1)} s).</p>
           <table>
             <thead><tr><th></th><th></th><th>Onderdeel</th><th>×</th><th>Maat (mm)</th><th>M/F</th><th title="Gietbaarheid in een open siliconen moedermal">Giet</th></tr></thead>
             <tbody>
@@ -766,7 +765,7 @@
             {@const sc = parts.find((q) => q.uid === selected).cast}
             <p class="selinfo" style="--c:{sc.level === 'ok' ? '#30a46c' : sc.level === 'licht' ? '#f5a623' : '#e5484d'}">{selected}: {sc.side} ({sc.dir}), {sc.text}.{#if sc.why}{" "}Oplossing: {sc.why}.{/if}{#if sc.level !== 'ok' && showUndercut}{" "}Rood = waar de siliconen het deel vasthoudt.{/if}</p>
           {/if}
-          <label class="row small"><input type="checkbox" bind:checked={showUndercut} onchange={() => viewer.markUndercuts(selected, showUndercut ? undercutOf : null)} /> Ondersnijdingen rood tonen bij het geselecteerde onderdeel</label>
+          <label class="row small"><input type="checkbox" bind:checked={showUndercut} onchange={() => viewer.markUndercuts(selected, showUndercut ? undercutOf : null)} /> Ondersnijdingen rood tonen</label>
           {#if moldInfo.log.length}
             <details><summary>{moldInfo.log.length} naden zonder sleutel</summary>
               <ul>{#each moldInfo.log as l}<li>{l}</li>{/each}</ul>
@@ -776,14 +775,13 @@
             <button class="next" onclick={() => goStep(3)}>Volgende: moedermallen →</button>
           {:else if step === 3}
           <h2>Moedermallen</h2>
-          <label class="row"><input type="checkbox" bind:checked={mold.motherExport} /> Moedermal per uniek gipsdeel meeëxporteren</label>
+          <label class="row"><input type="checkbox" bind:checked={mold.motherExport} /> Moedermallen meeëxporteren</label>
           {#if mold.motherExport}
             <div class="grid2">
               <label title="Siliconen rondom en boven de master">Siliconen dikte<input type="number" min="3" step="1" bind:value={mold.motherSil} /></label>
               <label>Bodemplaat<input type="number" min="1" step="0.5" bind:value={mold.motherBase} /></label>
               <label>Wand kader<input type="number" min="1" step="0.2" bind:value={mold.motherWall} /></label>
             </div>
-            <p class="muted">Per deel: de master op een bodemplaat (open gipsvlak tegen de bodem, in de beste richting) en een los kader dat rond de bodemplaat schuift. Het siliconenvolume staat in de stuklijst.</p>
           {/if}
           <button class={view === 'master' ? 'ghost' : 'primary'} disabled={!!busy} onclick={openMasters}>{view === 'master' ? 'Opnieuw berekenen met deze instellingen' : 'Masters en siliconen mallen berekenen'}</button>
           {#if view === 'master'}
@@ -795,7 +793,6 @@
                 {/each}
               </tbody>
             </table>
-            <p class="muted">Per rij: gipsdeel zoals gegoten (open gipsvlak boven) · master op bodemplaat met kader · siliconen mal (omgedraaid, holte boven).</p>
           {/if}
             <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
             <button class="ghost" onclick={() => goStep(2)}>← Terug naar de maldelen</button>
