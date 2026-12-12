@@ -501,7 +501,7 @@
         items.push({ uid: r.uid, role: 'kader', color: '#9a9a9a', opacity: 0.28, ...msh(r.mm.frame), pos: [x, -rowD, 0] });
         items.push({ uid: r.uid, role: 'siliconen', color: '#ef9fb3', opacity: 0.9, ...msh(r.mm.silicone), pos: [x, -2 * rowD, 0] });
       });
-      // printdelen zonder siliconen mal (gietstop, trechterkern): rechts erbij, in de rij van de masters
+      // printdelen zonder siliconen mal (gietstop): rechts erbij, in de rij van de masters
       const prints = G.partsList(moldPieces).filter((q) => q.type === 'stop' || q.type === 'kern');
       prints.forEach((p, k) => {
         const x = (rows.length + k) * colW, bb = G.bounds(p.shape);
@@ -713,12 +713,11 @@
             </div>
             {#if moldInfo?.pour?.split}<p class="muted small">Verdeeld over 2 stroken (elk een half gat).</p>{/if}
             <div class="grid2">
-              <label title="Diameter onderaan (onderkant deksel); naar boven breder">Diameter onderaan (mm)<input type="number" bind:value={mold.pourD} /></label>
-              <label title="Trechter: naar boven breder">Hoek trechter (°)<input type="number" min="0" max="30" step="1" bind:value={mold.pourDraft} /></label>
+              <label>Diameter (mm)<input type="number" bind:value={mold.pourD} /></label>
               <label title="Minimale rand gips naast het gat in de gietstrook">Min. rand (mm)<input type="number" min="2" step="1" bind:value={mold.pourRim} /></label>
             </div>
-            {#if moldInfo?.pour}<p class="muted small">Boven Ø{moldInfo.pour.dTop} mm (max Ø{moldInfo.pour.dMax})</p>{/if}
-            {#if moldInfo?.pour && moldInfo.pour.dTop > moldInfo.pour.dMax}<p class="warn">Gietgat boven Ø{moldInfo.pour.dTop} is te groot: max Ø{moldInfo.pour.dMax} mm, anders breekt het deksel in twee.</p>{/if}
+            {#if moldInfo?.pour}<p class="muted small">Max Ø{moldInfo.pour.dMax} mm</p>{/if}
+            {#if moldInfo?.pour && moldInfo.pour.dTop > moldInfo.pour.dMax}<p class="warn">Gietgat Ø{moldInfo.pour.dTop} is te groot: max Ø{moldInfo.pour.dMax} mm, anders breekt het deksel in twee.</p>{/if}
             <h4>Gietstop</h4>
             <div class="grid2">
               <label title="Speling rondom tussen gietstop en gietgat">Speling (mm)<input type="number" min="0" step="0.1" bind:value={mold.pourClearance} /></label>
