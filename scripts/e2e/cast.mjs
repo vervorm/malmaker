@@ -17,7 +17,7 @@ for (let a = 0; a < 3; a++) for (let k = 0; k < c[a]; k++) { const b = await axe
 await page.waitForTimeout(1200);
 await page.click('.steps button >> nth=1'); await page.waitForTimeout(500);
 if (closed === 'closed') await page.click('text=gesloten + gietgat');
-if (process.env.MID) { await page.waitForTimeout(300); await page.click('text=midden van de mal'); }
+if (process.env.MID) { await page.waitForTimeout(300); await page.click('text=Midden mal'); }
 await page.click('button.primary');
 await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTimeout(800);
 const rows = await page.$$eval('tbody tr', trs => trs.map(t => t.children[1].textContent + ' ' + (t.querySelector('.cast')?.className || '') + ' | ' + (t.querySelector('.cast')?.title || '')));

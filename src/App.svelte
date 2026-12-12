@@ -667,58 +667,77 @@
 
       {#if step === 2}
       <section>
-        <h2 class="hrow">Mal <button class="ghost small" onclick={resetMold} title="Alle malinstellingen terug naar de standaardwaarden">standaard</button></h2>
-        <div class="grid2">
-          <label>Wanddikte<input type="number" bind:value={mold.wall} /></label>
-          <label>Vloerdikte<input type="number" bind:value={mold.floor} /></label>
-        </div>
-        <div class="seg">
-          <label><input type="radio" bind:group={mold.closed} value={false} /> open bovenkant</label>
-          <label><input type="radio" bind:group={mold.closed} value={true} /> gesloten + gietgat</label>
-        </div>
-        {#if mold.closed}
+        <h2 class="hrow">Malinstellingen <button class="ghost small" onclick={resetMold} title="Alle malinstellingen terug naar de standaardwaarden">standaard</button></h2>
+        <div class="card">
+          <h3>Mal</h3>
           <div class="grid2">
-            <label>Dekseldikte<input type="number" bind:value={mold.lid} /></label>
-            <label>Gietgat Ø (boven)<input type="number" bind:value={mold.pourD} disabled={mold.pourMax} /></label>
-            <label title="Lossing van de gietkraag: smaller naar onder">Hoek gietkraag (°)<input type="number" min="0" max="20" step="1" bind:value={mold.pourDraft} /></label>
-            <label title="Speling rondom tussen gietstop en gietgat">Speling stop<input type="number" min="0" step="0.1" bind:value={mold.pourClearance} /></label>
-            <label title="Hoeveel de kraag van de stop rondom over het gat uitsteekt">Kraag stop<input type="number" min="3" step="1" bind:value={mold.stopCollar} /></label>
-            <label title="Minimale rand gips naast het gat in de gietstrook">Min. rand<input type="number" min="2" step="1" bind:value={mold.pourRim} /></label>
-                        <label>Stroken lopen langs<select bind:value={mold.lidAxis}><option value="auto">auto (kortste maat)</option><option value="x">X</option><option value="y">Y</option></select></label>
+            <label>Wanddikte (mm)<input type="number" bind:value={mold.wall} /></label>
+            <label>Vloerdikte (mm)<input type="number" bind:value={mold.floor} /></label>
+            <label title="45° afschuining op de staande buitenhoeken">Afschuining hoeken (mm)<input type="number" min="0" step="1" bind:value={mold.chamfer} /></label>
           </div>
-          <label class="row small"><input type="checkbox" bind:checked={mold.pourMax} /> Gietgat zo groot mogelijk (gietstrook blijft heel){#if moldInfo?.pour} · Ø{moldInfo.pour.d} mm, max Ø{moldInfo.pour.dMax}{/if}</label>
-          {#if moldInfo?.pour && !mold.pourMax && mold.pourD > moldInfo.pour.dMax}<p class="warn">Ø{mold.pourD} is te groot voor deze gietstrook: max Ø{moldInfo.pour.dMax} mm, anders breekt het deksel in twee.</p>{/if}
-          <p class="muted">Het deksel ligt bovenop de mal: de wanden stoppen gelijk met de bovenkant van de vorm en het deksel bestaat uit stroken over de volle buitenmaat, vastgezet met tand-en-groef op de wanden. Het gietgat is een conische gietkraag op de vorm (deel van de holte) die je na het gieten afsnijdt. De geprinte gietstop past in het gat (zelfde kegel, met speling) en heeft een kraag bovenop.</p>
-          <div class="seg">
-            <label><input type="radio" name="pourmode" checked={!mold.pourAt && mold.pourMode !== 'midden'} onchange={() => { mold.pourAt = null; mold.pourMode = 'strook'; }} /> midden van een strook</label>
-            <label><input type="radio" name="pourmode" checked={!mold.pourAt && mold.pourMode === 'midden'} onchange={() => { mold.pourAt = null; mold.pourMode = 'midden'; }} /> midden van de mal</label>
+          {#if mold.chamfer > 0}<p class="warn">Een afschuining maakt de hoekstukken niet gietbaar in een open siliconen mal (siliconen lip boven de schuine kant).</p>{/if}
+        </div>
+
+        <div class="card">
+          <div class="cardhead">
+            <h3>Bovenkant</h3>
+            <div class="toggle" role="radiogroup">
+              <button class:on={!mold.closed} onclick={() => (mold.closed = false)}>Open</button>
+              <button class:on={mold.closed} onclick={() => (mold.closed = true)}>Gesloten + gietgat</button>
+            </div>
           </div>
-          <div class="pickbar">
-            <span class="muted">Gietgat: {mold.pourAt ? `zelf gekozen: x ${mold.pourAt[0]}, y ${mold.pourAt[1]}` : mold.pourMode === 'midden' ? 'in het midden van de mal' : 'midden van de strook die het dichtst bij het midden ligt'}{#if moldInfo?.pour?.split} · verdeeld over 2 stroken (elk een half gat){/if}</span>
-            <span>
-              <button disabled={picking} onclick={startPourPick}>Zelf kiezen</button>
-              {#if mold.pourAt}<button class="ghost" onclick={() => (mold.pourAt = null)}>Auto</button>{/if}
-            </span>
+          {#if !mold.closed}
+            <div class="grid2">
+              <label title="De opening loopt recht omhoog door; 0 = mal stopt gelijk met de vorm">Gietrand boven de vorm (mm)<input type="number" min="0" step="1" bind:value={mold.rim} /></label>
+            </div>
+          {:else}
+            <div class="grid2">
+              <label>Dekseldikte (mm)<input type="number" bind:value={mold.lid} /></label>
+              <label>Stroken lopen langs<select bind:value={mold.lidAxis}><option value="auto">auto (kortste maat)</option><option value="x">X</option><option value="y">Y</option></select></label>
+            </div>
+            <h4>Gietgat</h4>
+            <div class="toggle small">
+              <button class:on={!mold.pourAt && mold.pourMode !== 'midden'} onclick={() => { mold.pourAt = null; mold.pourMode = 'strook'; }}>Midden strook</button>
+              <button class:on={!mold.pourAt && mold.pourMode === 'midden'} onclick={() => { mold.pourAt = null; mold.pourMode = 'midden'; }}>Midden mal</button>
+              <button class:on={!!mold.pourAt} disabled={picking} onclick={startPourPick}>Zelf kiezen</button>
+            </div>
+            {#if mold.pourAt}<p class="muted small">Gekozen: x {mold.pourAt[0]}, y {mold.pourAt[1]}</p>{/if}
+            {#if moldInfo?.pour?.split}<p class="muted small">Verdeeld over 2 stroken (elk een half gat).</p>{/if}
+            {#if picking && pickMsg.startsWith('Klik op de bovenkant')}<p class="pickmsg">{pickMsg}{#if hoverSnap}<br /><b>{hoverSnap}</b>{/if} <button class="ghost" onclick={cancelPick}>Stop</button></p>{/if}
+            <div class="grid2">
+              <label>Diameter (mm)<input type="number" bind:value={mold.pourD} disabled={mold.pourMax} /></label>
+              <label title="Minimale rand gips naast het gat in de gietstrook">Min. rand (mm)<input type="number" min="2" step="1" bind:value={mold.pourRim} /></label>
+            </div>
+            <label class="row small"><input type="checkbox" bind:checked={mold.pourMax} /> Zo groot mogelijk (strook blijft heel){#if moldInfo?.pour} · Ø{moldInfo.pour.d}, max Ø{moldInfo.pour.dMax}{/if}</label>
+            {#if moldInfo?.pour && !mold.pourMax && mold.pourD > moldInfo.pour.dMax}<p class="warn">Ø{mold.pourD} is te groot: max Ø{moldInfo.pour.dMax} mm, anders breekt het deksel in twee.</p>{/if}
+            <h4>Gietstop</h4>
+            <div class="grid2">
+              <label title="Speling rondom tussen gietstop en gietgat">Speling (mm)<input type="number" min="0" step="0.1" bind:value={mold.pourClearance} /></label>
+              <label title="Hoeveel de kraag rondom over het gat uitsteekt">Kraag (mm)<input type="number" min="3" step="1" bind:value={mold.stopCollar} /></label>
+            </div>
+          {/if}
+        </div>
+
+        <div class="card">
+          <div class="cardhead">
+            <h3>Locks</h3>
+            <div class="toggle small">
+              <button class:on={mold.tongue} onclick={() => (mold.tongue = true)}>Tand-en-groef</button>
+              <button class:on={!mold.tongue} onclick={() => (mold.tongue = false)}>Geen</button>
+            </div>
           </div>
-          {#if picking && pickMsg.startsWith('Klik op de bovenkant')}<p class="pickmsg">{pickMsg}{#if hoverSnap}<br /><b>{hoverSnap}</b>{/if} <button class="ghost" onclick={cancelPick}>Stop</button></p>{/if}
-        {:else}
-          <label class="row small">Gietrand boven de vorm (mm)<input type="number" min="0" step="1" bind:value={mold.rim} /></label>
-          <p class="muted">De opening loopt recht omhoog door. Zo blijft het gips boven een afronding dik genoeg, en heb je een reservoir voor slib dat je achteraf afsnijdt. 0 = mal stopt gelijk met de vorm.</p>
-        {/if}
-        <label class="row small">Afschuining buitenhoeken 45° (mm)<input type="number" min="0" step="1" bind:value={mold.chamfer} /></label>
-        {#if mold.chamfer > 0}<p class="warn">Een afschuining maakt de hoekstukken niet gietbaar in een open siliconen mal (siliconen lip boven de schuine kant).</p>{/if}
-        <h3>Locks</h3>
-        <label class="row"><input type="checkbox" bind:checked={mold.tongue} /> Tand-en-groef op elke naad</label>
-        {#if mold.tongue}
-          <div class="grid2">
-            <label>Breedte tand<input type="number" step="0.5" bind:value={mold.tgWidth} /></label>
-            <label>Hoogte tand<input type="number" step="0.5" bind:value={mold.tgHeight} /></label>
-            <label>Hoek tandflank (°)<input type="number" min="0" max="45" step="0.5" bind:value={mold.tgDraft} /></label>
-            <label>Afstand tot holte<input type="number" min="3" step="0.5" bind:value={mold.tgDist} /></label>
-          </div>
-          <p class="muted">Tand met ronde kop en schuine flanken, in de losrichting, open aan de buitenkant (het open gipsvlak) en stoppend op 'afstand tot holte' van de vorm: de tand komt nooit in de holte. Losrichting: wand- en hoekstukken buitenkant open, vloer onderkant open, deksel bovenkant open. De gietbaarheidscheck kijkt naar de vorm; tand en groef pelt de siliconen los.</p>
-        {/if}
-        <label class="row small">Speling<input type="number" step="0.05" bind:value={mold.clearance} /></label>
+          {#if mold.tongue}
+            <div class="grid2">
+              <label>Breedte tand (mm)<input type="number" step="0.5" bind:value={mold.tgWidth} /></label>
+              <label>Hoogte tand (mm)<input type="number" step="0.5" bind:value={mold.tgHeight} /></label>
+              <label>Hoek tandflank (°)<input type="number" min="0" max="45" step="0.5" bind:value={mold.tgDraft} /></label>
+              <label title="De tand stopt op deze afstand van de vorm en komt nooit in de holte">Afstand tot holte (mm)<input type="number" min="3" step="0.5" bind:value={mold.tgDist} /></label>
+              <label title="Speling tussen tand en groef">Speling (mm)<input type="number" step="0.05" bind:value={mold.clearance} /></label>
+            </div>
+            <details class="help"><summary>Hoe zit de tand?</summary>Ronde kop en schuine flanken, in de losrichting, open aan de buitenkant (het open gipsvlak) en stoppend op 'afstand tot holte'. Tand altijd rechts (van buiten bekeken) en naar boven; bij een gesloten mal draagt het dak de tand.</details>
+          {/if}
+        </div>
+
         {#if busy}<p class="busyline"><span class="spinner dark"></span>{busy}</p>{/if}
         <button class="primary" disabled={!!busy} onclick={generate}>{moldInfo ? 'Maldelen opnieuw genereren' : 'Maldelen genereren'}</button>
         {#if moldStale}<p class="warn">De variant is gewijzigd; genereer de maldelen opnieuw.</p>{/if}
