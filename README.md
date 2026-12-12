@@ -147,7 +147,7 @@ https://vervorm.github.io/malmaker/ wordt bij elke push naar main automatisch ge
 Eenmalig nodig: Settings → Pages → Source: "GitHub Actions".
 
 ## Patroonplaat (wandvariaties)
-Stap 3, kaart Patroonplaat: laad een hoogtekaart (PNG/JPG, bv. uit de Relief Maker van VaseStudio; wit = hoog op de klei) en vink per maldeel "patr." aan.
+Stap 3, kaart Patroonplaat: laad een hoogtekaart (PNG/JPG, bv. uit de Relief Maker van VaseStudio; wit = hoog op de klei) (per maldeel standaard aan; uitvinken in de kolom "patroon").
 - De app zoekt het grootste rechthoekige vlak aan de holtekant (ligt op de vorm). De master krijgt daar een verhoging (Rand vrij, Plaatdikte hoog), zodat de siliconen mal een uitsparing heeft.
 - Daarin past een geprinte patroonplaat (`<deel>-patroonplaat-x<n>.stl`): Plaatdikte + Diepte reliëf, Speling plaat rondom kleiner. Het patroon herhaalt met Patroonbreedte (mm).
 - Wissel de plaat voor een andere wandvariatie met dezelfde siliconen mal.

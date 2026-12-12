@@ -493,8 +493,8 @@
   }
 
   let patHM = $state(null);
-  const patOn = (uid) => !!(patHM && mold.patOn?.[uid]);
-  function togglePat(uid) { mold.patOn = { ...(mold.patOn || {}), [uid]: !mold.patOn?.[uid] }; }
+  const patOn = (uid) => !!(patHM && mold.patOn?.[uid] !== false);
+  function togglePat(uid) { mold.patOn = { ...(mold.patOn || {}), [uid]: mold.patOn?.[uid] === false }; }
   async function onPatFile(file) {
     if (!file) return;
     try { patHM = await loadHeightmap(file); } catch (e) { error = 'Hoogtekaart laden mislukt: ' + (e.message || e); }
@@ -517,7 +517,7 @@
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
       const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
       const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: copiesOf(p.uid), pieceVolume: p.volume, preview: true,
-        pattern: patOn(p.uid) ? { vorm: variant, margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear, undercut: mold.patUnder } : null });
+        pattern: { vorm: variant, on: patOn(p.uid), margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear, undercut: mold.patUnder } });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
     masterCache = { key, rows };
@@ -543,7 +543,7 @@
         items.push({ uid: r.uid, role: 'siliconen', color: '#ef9fb3', opacity: 0.9, ...msh(r.mm.silicone), pos: [x, -2 * rowD, 0] });
         // patroonplaten in hun uitsparing in de (omgedraaide) siliconen mal
         const pt = r.mm.pattern;
-        if (pt && patHM) {
+        if (pt?.on && patHM) {
           const pm = plateMesh(pt);
           for (const o of pt.at) items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: translateMesh(pm, [pt.cx + o[0], -(pt.cy + o[1]), pt.top - pt.z - pt.thick]), pos: [x, -2 * rowD, 0] });
           // en los ernaast (rij eronder), patroon naar boven
@@ -870,7 +870,7 @@
             {/if}
           </div>
           <table class="mlist" class:computed={view === 'master'}>
-            <thead><tr><th></th><th>Onderdeel</th><th>×</th><th title="Stuks per siliconen mal">/mal</th><th>open</th><th title="Buitenmaat kader (mm)">kader</th><th title="Siliconen (ml)">ml</th>{#if patHM}<th title="Patroonplaat op het holtevlak">patr.</th>{/if}</tr></thead>
+            <thead><tr><th></th><th>Onderdeel</th><th>×</th><th title="Stuks per siliconen mal">/mal</th><th>open</th><th title="Buitenmaat kader (mm)">kader</th><th title="Siliconen (ml)">ml</th><th title="Patroonvlak (mm): zichtbare maat van de patroonplaat">patroon</th></tr></thead>
             <tbody>
               {#each parts as p}
                 {@const r = p.type === 'mal' ? estOf(p) : null}
@@ -879,7 +879,7 @@
                   <td><i style="background:{p.color}"></i> {p.uid}</td><td>{p.count}</td>
                   <td>{#if p.type === 'mal'}<input class="num" type="number" min="1" max="12" step="1" value={copiesOf(p.uid)} onchange={(e) => setCopies(p.uid, e.currentTarget.value)} />{:else}–{/if}</td>
                   <td>{r ? r.side : 'print'}</td><td>{r ? r.size.slice(0, 2).join('×') : ''}</td><td>{r ? r.ml : ''}</td>
-                  {#if patHM}<td>{#if p.type === 'mal'}{@const mr = view === 'master' && patOn(p.uid) ? masterCache?.rows.find((q) => q.uid === p.uid) : null}<input type="checkbox" checked={!!mold.patOn?.[p.uid]} onchange={() => togglePat(p.uid)} />{#if mr && !mr.mm.pattern}<span class="warnmark" title="geen recht holtevlak voor een plaat">✕</span>{:else if mr}<span class="patsize" title="Zichtbaar patroonvlak van de plaat (mm)">{fmt(mr.mm.pattern.W)}×{fmt(mr.mm.pattern.D)}</span>{/if}{/if}</td>{/if}
+                  <td>{#if p.type === 'mal'}{@const mr = view === 'master' ? masterCache?.rows.find((q) => q.uid === p.uid) : null}{#if patHM}<input type="checkbox" checked={mold.patOn?.[p.uid] !== false} onchange={() => togglePat(p.uid)} />{/if}{#if mr && !mr.mm.pattern}<span class="warnmark" title="geen recht holtevlak voor een plaat">✕</span>{:else if mr}<span class="patsize">{fmt(mr.mm.pattern.W)}×{fmt(mr.mm.pattern.D)}</span>{/if}{/if}</td>
                 </tr>
               {/each}
             </tbody>

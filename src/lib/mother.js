@@ -181,8 +181,8 @@ export function motherMold(shape, dir, opts = {}) {
           bump = drawRectangle(w0, d0).sketchOnPlane('XY', [cx, cy, best.z - 0.01])
             .loftWith(drawRectangle(w0 + 2 * uc, d0 + 2 * uc).sketchOnPlane('XY', [cx, cy, best.z + th]));
         } else bump = makeBox([x0, y0, best.z - 0.01], [x1, y1, best.z + th]);
-        m1 = m1.fuse(bump);
-        pattern = { cx, cy, W: w0 - 2 * pc, D: d0 - 2 * pc, z: best.z, thick: th, undercut: uc };
+        if (P.on !== false) m1 = m1.fuse(bump);
+        pattern = { cx, cy, W: w0 - 2 * pc, D: d0 - 2 * pc, z: best.z, thick: th, undercut: uc, on: P.on !== false };
       }
     }
   }
