@@ -39,7 +39,7 @@
     tongue: true, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
-    motherExport: true, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopies: 1,
+    motherExport: true, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopiesBy: {},
   };
   // ---------- instellingen bewaren (browser) ----------
   const STORE = 'malmaker:v1';
@@ -477,14 +477,16 @@
     });
   }
 
-  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, mold.motherCopies].join('|'); }
+  function copiesOf(uid) { return Math.max(1, Math.round(mold.motherCopiesBy?.[uid] || 1)); }
+  function setCopies(uid, v) { mold.motherCopiesBy = { ...(mold.motherCopiesBy || {}), [uid]: Math.max(1, Math.min(12, Math.round(Number(v) || 1))) }; }
+  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {})].join('|'); }
   function computeMasters() {
     const key = motherKey();
     if (masterCache?.key === key) return masterCache.rows;
     const rows = [];
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
       const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
-      const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: mold.motherCopies, pieceVolume: p.volume, preview: true });
+      const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: copiesOf(p.uid), pieceVolume: p.volume, preview: true });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
     masterCache = { key, rows };
@@ -550,7 +552,7 @@
     await work('Exporteren…', async () => {
       const { seams } = cutsAndSeams();
       await exportZip({ pieces: moldPieces, variant, name: fileName || 'mal',
-        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: mold.motherCopies, rows: computeMasters() } : null,
+        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copiesBy: $state.snapshot(mold.motherCopiesBy), rows: computeMasters() } : null,
         params: { bestand: fileName, assen: $state.snapshot(axes), naden: seams, mal: $state.snapshot(mold) } });
     });
   }
@@ -800,7 +802,6 @@
           <label class="row"><input type="checkbox" bind:checked={mold.motherExport} /> Moedermallen meeëxporteren</label>
           {#if mold.motherExport}
             <div class="grid2">
-              <label>Stuks per mal<input type="number" min="1" max="12" step="1" bind:value={mold.motherCopies} /></label>
               <label title="Siliconen rondom en boven de master">Siliconen dikte<input type="number" min="3" step="1" bind:value={mold.motherSil} /></label>
               <label>Bodem<input type="number" min="1.5" step="0.5" bind:value={mold.motherBase} /></label>
               <label>Wand kader<input type="number" min="1" step="0.2" bind:value={mold.motherWall} /></label>
@@ -810,16 +811,20 @@
               <label>Speling rib<input type="number" min="0" step="0.05" bind:value={mold.motherRibTol} /></label>
             </div>
           {/if}
-          {#if view === 'master'}
-            <table class="small">
-              <thead><tr><th></th><th>Onderdeel</th><th>open</th><th>kader (mm)</th><th>siliconen</th></tr></thead>
-              <tbody>
-                {#each masterRows as r}
-                  <tr><td><button class="eye" class:off={hiddenUids.includes(r.uid)} onclick={() => toggleUid(r.uid)}>{hiddenUids.includes(r.uid) ? '◌' : '👁'}</button></td><td>{r.uid}</td><td>{r.side}</td><td>{r.size.join('×')}</td><td>{r.ml === '–' ? '–' : r.ml + ' ml'}</td></tr>
-                {/each}
-              </tbody>
-            </table>
-          {/if}
+          <table class="mlist" class:computed={view === 'master'}>
+            <thead><tr><th></th><th></th><th>Onderdeel</th><th>×</th><th title="Stuks per siliconen mal">per mal</th><th>open</th><th title="Buitenmaat kader (mm)">kader</th><th title="Siliconen (ml)">ml</th></tr></thead>
+            <tbody>
+              {#each parts as p}
+                {@const r = view === 'master' ? masterRows.find((q) => q.uid === p.uid) : null}
+                <tr>
+                  <td><button class="eye" class:off={hiddenUids.includes(p.uid)} onclick={() => toggleUid(p.uid)}>{hiddenUids.includes(p.uid) ? '◌' : '👁'}</button></td>
+                  <td><i style="background:{p.color}"></i></td><td>{p.uid}</td><td>{p.count}</td>
+                  <td>{#if p.type === 'mal'}<input class="num" type="number" min="1" max="12" step="1" value={copiesOf(p.uid)} onchange={(e) => setCopies(p.uid, e.currentTarget.value)} />{:else}–{/if}</td>
+                  <td>{r ? r.side : ''}</td><td>{r ? r.size.slice(0, 2).join('×') : ''}</td><td>{r ? r.ml : ''}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
             <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
             <button class="ghost" onclick={() => goStep(2)}>← Terug naar de maldelen</button>
           {/if}

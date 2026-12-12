@@ -10,9 +10,9 @@ await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeo
 await page.setInputFiles('input[type=file] >> nth=0', process.argv[2]);
 await page.waitForSelector('.axis', { timeout: 60000 }); await page.waitForTimeout(800);
 await page.click('.steps button >> nth=1'); await page.click('button.primary'); await page.waitForSelector('table', { timeout: 240000 });
-await page.click(".steps button >> nth=2"); await page.fill("label:has-text(\"Stuks per mal\") input", "4"); await page.click("button:has-text(\"Masters en siliconen mallen berekenen\")"); await page.waitForSelector('table.small', { timeout: 240000 });
+await page.click(".steps button >> nth=2"); await page.fill("table.mlist input.num >> nth=0", "4"); await page.press("table.mlist input.num >> nth=0", "Tab"); await page.click("button:has-text(\"Masters en siliconen mallen berekenen\")"); await page.waitForSelector("table.mlist.computed", { timeout: 240000 });
 await page.waitForTimeout(1500);
-console.log(await page.$eval('table.small', t => t.innerText));
+console.log(await page.$eval('table.mlist', t => t.innerText));
 await page.screenshot({ path: '/tmp/md/stap3.png' });
 const dl = page.waitForEvent('download', { timeout: 240000 });
 await page.click('button:has-text("Exporteer")');

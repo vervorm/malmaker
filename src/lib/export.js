@@ -15,7 +15,7 @@ export async function exportZip({ pieces, variant, name, params, mother = null }
     if (mother && p.type === 'mal') {
       const cached = mother.rows?.find((q) => q.uid === p.uid);
       const r = cached ? { best: cached.dir } : { best: { ...DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s), vol: 0 } };
-      const mm = cached ? cached.mm : motherMold(p.master || p.shape, r.best, { ...mother, pieceVolume: p.volume });
+      const mm = cached ? cached.mm : motherMold(p.master || p.shape, r.best, { ...mother, copies: mother.copiesBy?.[p.uid] || 1, pieceVolume: p.volume });
       files[`moedermal/${p.uid}-bodem-met-master.stl`] = await bytes(mm.masterOnPlate.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
       if (mm.silicone) files[`moedermal/${p.uid}-siliconen-ter-controle.stl`] = await bytes(mm.silicone.blobSTL({ binary: true, tolerance: 0.1, angularTolerance: 0.3 }));
       files[`moedermal/${p.uid}-kaderhelft-x2.stl`] = await bytes(mm.frame.clone().translate([0, 0, -mm.base]).blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));

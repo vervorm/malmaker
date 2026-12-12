@@ -27,7 +27,7 @@ await page.fill('input[type=range]', '25'); await page.dispatchEvent('input[type
 console.log(await page.$eval('aside section p.muted', e => e.textContent));
 await page.screenshot({ path: '/tmp/st2.png' });
 await page.click('button.next');
-await page.waitForTimeout(1000); console.log('masters na tab:', await page.$$eval('table.small', t => t.length)); await page.click('button:has-text("Masters en siliconen mallen berekenen")'); await page.waitForSelector('table.small', { timeout: 240000 }); await page.waitForTimeout(800);
+await page.waitForTimeout(1000); console.log('masters na tab:', await page.$$eval('table.mlist', t => t.length)); await page.click('button:has-text("Masters en siliconen mallen berekenen")'); await page.waitForSelector('table.mlist.computed', { timeout: 240000 }); await page.waitForTimeout(800);
 await page.screenshot({ path: '/tmp/st3.png' });
 await page.click('.steps button >> nth=0'); await page.waitForTimeout(1500); await page.screenshot({ path: '/tmp/st4.png', fullPage: true }); console.log('moeder in stap1:', await page.$$eval('aside h2', h => h.map(x => x.textContent).join('|')));
 console.log(logs.join('\n'));

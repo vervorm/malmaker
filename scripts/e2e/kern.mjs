@@ -17,7 +17,7 @@ console.log((await page.$$eval('tbody tr', trs => trs.map(t => t.children[2].tex
 await page.fill('input[type=range]', '30'); await page.dispatchEvent('input[type=range]', 'input'); await page.waitForTimeout(500);
 await page.screenshot({ path: '/tmp/kern-mal.png' });
 await page.click('.steps button >> nth=2'); await page.waitForTimeout(500);
-await page.click('button:has-text("Masters en siliconen mallen berekenen")'); await page.waitForSelector('table.small', { timeout: 240000 }); await page.waitForTimeout(800);
+await page.click('button:has-text("Masters en siliconen mallen berekenen")'); await page.waitForSelector('table.mlist.computed', { timeout: 240000 }); await page.waitForTimeout(800);
 // alleen de gietstrook tonen
 const rows = await page.$$eval('table.small tbody tr', trs => trs.map(t => t.children[1].textContent));
 const eyes = await page.$$('table.small tbody tr .eye');

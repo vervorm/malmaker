@@ -10,10 +10,10 @@ await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeo
 await page.setInputFiles('input[type=file] >> nth=0', process.argv[2]);
 await page.waitForSelector('.axis', { timeout: 60000 }); await page.waitForTimeout(800);
 await page.click('.steps button >> nth=1'); await page.click('button.primary'); await page.waitForSelector('table', { timeout: 240000 });
-await page.click('.steps button >> nth=2'); await page.click('button:has-text("Masters en siliconen mallen berekenen")'); await page.waitForSelector('table.small', { timeout: 240000 });
+await page.click('.steps button >> nth=2'); await page.click('button:has-text("Masters en siliconen mallen berekenen")'); await page.waitForSelector('table.mlist.computed', { timeout: 240000 });
 const t = Date.now();
 await page.click('.steps button >> nth=1'); await page.waitForTimeout(500);
-await page.click('.steps button >> nth=2'); await page.waitForSelector('table.small', { timeout: 20000 });
+await page.click('.steps button >> nth=2'); await page.waitForSelector('table.mlist.computed', { timeout: 20000 });
 console.log('terug in stap 3 na 2 -> masters zichtbaar', Date.now() - t, 'ms');
 await page.click('.steps button >> nth=0'); await page.waitForTimeout(500);
 await page.locator('.axis').first().locator('.stepper button').nth(1).click(); await page.waitForTimeout(2500);

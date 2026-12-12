@@ -99,3 +99,9 @@ button.next { width: 100%; margin-top: 12px; padding: 10px; font-weight: 600; }
 .topact { margin: 0 0 14px; }
 .topact button { width: 100%; }
 .topact .warn { margin: 6px 0 0; }
+
+table.mlist { width: 100%; font-size: 12px; margin: 8px 0; }
+table.mlist input.num { width: 48px; padding: 2px 4px; }
+table.mlist i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+table.mlist td { white-space: nowrap; padding-right: 4px; }
+table.mlist input.num { width: 38px; }
