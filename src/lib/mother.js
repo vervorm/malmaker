@@ -115,12 +115,24 @@ export function orientDown(shape, dir) {
 
 // Moedermal in 3 printdelen (ontwerp Steven): bodem met de master erop en 2 identieke kaderhelften.
 // Kaderhelft = dunne wand + flens onderaan (ligt op de bodem) + flens op de naad (deelvlak x = 0).
-// Afdichting: halfronde rib (straal r) op de bodem in het midden van de onderflens, groef in het kader;
-// op de naad rib aan de ene kant, groef aan de andere: helft B = helft A 180° gedraaid.
+// Afdichting: 'ribs' driehoekige ribben (45°, hoogte rh) verdeeld over de flens: ring op de bodem met groef
+// in het kader; op de naad ribben aan de ene kant, groeven aan de andere: helft B = helft A 180° gedraaid.
+// Groef = rib + 'tol' speling loodrecht op de schuine flanken.
 // Siliconen tot 'sil' mm rond en boven de master; het kader is meteen de buitenkant van de siliconen.
+function diamond(h, len, at, axis) {
+  // vierkante staaf, 45° gedraaid: doorsnede ruit met halve diagonaal h, hartlijn door 'at' langs 'axis'
+  const a = h * Math.SQRT2;
+  let b = makeBox([-a / 2, -a / 2, 0], [a / 2, a / 2, len]).rotate(45, [0, 0, 0], [0, 0, 1]);
+  if (axis === 0) b = b.rotate(90, [0, 0, 0], [0, 1, 0]);
+  if (axis === 1) b = b.rotate(-90, [0, 0, 0], [1, 0, 0]);
+  return b.translate(at);
+}
 export function motherMold(shape, dir, opts = {}) {
-  const sil = opts.sil ?? 10, base = opts.base ?? 2, wt = opts.wall ?? 2, fl = opts.flange ?? 13;
-  const r = Math.min(opts.bead ?? 1, base * 0.6, wt * 0.6, fl / 4);
+  const sil = opts.sil ?? 10, base = opts.base ?? 2, wt = opts.wall ?? 2, fl = opts.flange ?? 25;
+  const n = Math.max(1, Math.round(opts.ribs ?? 1)), tol = Math.max(0, opts.ribTol ?? 0.2);
+  const g0 = tol * Math.SQRT2;                              // extra diepte groef
+  const rh = Math.max(0.2, Math.min(opts.ribH ?? 1, base * 0.8, wt * 0.8 - g0, fl / (2 * (n + 1)) - g0));
+  const gh = rh + g0;
   let m = orientDown(shape, dir);
   const [mn, mx] = m.boundingBox.bounds;
   m = m.translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]);
@@ -128,28 +140,32 @@ export function motherMold(shape, dir, opts = {}) {
   const px = W / 2 + sil, py = D / 2 + sil;            // binnenmaat kader = siliconenblok
   const ox = px + wt + fl, oy = py + wt + fl;          // buitenmaat bodem en flenzen
   const kh = base + H + sil;                           // bovenkant kader
-  const dx = px + wt + fl / 2, dy = py + wt + fl / 2;  // hartlijn ribben
   const L = kh - base;
-  // rib/groef-ring op z = base (4 cilinders, hoeken overlappen)
-  const ring = () => makeCylinder(r, 2 * dx + 2 * r, [-dx - r, dy, base], [1, 0, 0])
-    .fuse(makeCylinder(r, 2 * dx + 2 * r, [-dx - r, -dy, base], [1, 0, 0]))
-    .fuse(makeCylinder(r, 2 * dy + 2 * r, [dx, -dy - r, base], [0, 1, 0]))
-    .fuse(makeCylinder(r, 2 * dy + 2 * r, [-dx, -dy - r, base], [0, 1, 0]));
-  const plate = makeBox([-ox, -oy, 0], [ox, oy, base]).fuse(ring());
+  const off = Array.from({ length: n }, (_, i) => wt + fl * (i + 1) / (n + 1)); // hartlijnen vanaf binnenkant wand
+  // ribben/groeven-ring op z = base (4 staven per rib, hoeken overlappen)
+  const ring = (h) => {
+    let r = null;
+    for (const o of off) {
+      const dx = px + o, dy = py + o;
+      for (const sh of [diamond(h, 2 * dx + 2 * h, [-dx - h, dy, base], 0), diamond(h, 2 * dx + 2 * h, [-dx - h, -dy, base], 0),
+        diamond(h, 2 * dy + 2 * h, [dx, -dy - h, base], 1), diamond(h, 2 * dy + 2 * h, [-dx, -dy - h, base], 1)]) r = r ? r.fuse(sh) : sh;
+    }
+    return r;
+  };
+  const plate = makeBox([-ox, -oy, 0], [ox, oy, base]).fuse(ring(rh));
   const masterOnPlate = plate.fuse(m);
   // kaderhelft (x <= 0)
-  const inner = () => makeBox([-px, -py, base - 1], [px, py, kh + 1]);
   let frame = makeBox([-px - wt, -py - wt, base], [px + wt, py + wt, kh])      // wand
     .fuse(makeBox([-ox, -oy, base], [ox, oy, base + wt]))                     // onderflens
     .fuse(makeBox([-wt, -oy, base], [wt, oy, kh]))                            // naadflenzen
-    .cut(inner())
+    .cut(makeBox([-px, -py, base - 1], [px, py, kh + 1]))
     .intersect(makeBox([-ox - 1, -oy - 1, base - 1], [0, oy + 1, kh + 1]));
-  frame = frame.fuse(makeCylinder(r, L, [0, dy, base]))                       // rib op de naad
-    .cut(makeCylinder(r, L + 2, [0, -dy, base - 1]))                          // groef op de naad
-    .cut(ring());                                                             // groef onderaan
+  for (const o of off) frame = frame.fuse(diamond(rh, L, [0, py + o, base], 2));          // ribben op de naad
+  for (const o of off) frame = frame.cut(diamond(gh, L + 2, [0, -py - o, base - 1], 2));  // groeven op de naad
+  frame = frame.cut(ring(gh));                                                            // groeven onderaan
   const frameB = frame.clone().rotate(180, [0, 0, 0], [0, 0, 1]);
   const silVol = (2 * px) * (2 * py) * (H + sil) - (opts.pieceVolume ?? 0);
-  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], H, base };
+  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], H, base, ribH: rh };
   if (opts.preview) {
     // siliconen mal: blok binnen het kader boven de bodem, min de master; omgedraaid (holte open naar boven)
     const silicone = makeBox([-px, -py, base], [px, py, base + H + sil]).cut(m);
