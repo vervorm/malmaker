@@ -66,6 +66,9 @@
     if (n === step) return;
     if (step === 3 && view === 'master') closeMasters();
     step = n;
+    // stap 1 = vlakken: maldelen weg, vlakken en zones terug; stap 2/3 = maldelen tonen
+    showMold = n !== 1;
+    if (variant) refreshVariant(false);
     if (n === 2 && hasBase && (!moldInfo || moldStale)) await generate();
     if (n === 3) await openMasters();
   }
@@ -810,7 +813,7 @@
       {/if}
       {#if view === 'master'}
         {#each ROLES as [r, name]}<label><input type="checkbox" checked={!hiddenRoles.includes(r)} onchange={() => toggleRole(r)} /> {name}</label>{/each}
-      {:else if moldInfo}
+      {:else if moldInfo && step !== 1}
         <label><input type="checkbox" bind:checked={showMold} /> maldelen</label>
         <label class="slider">uiteen <input type="range" min="0" max="80" bind:value={explode} /></label>
       {/if}

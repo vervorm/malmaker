@@ -29,5 +29,6 @@ await page.screenshot({ path: '/tmp/st2.png' });
 await page.click('button.next');
 await page.waitForSelector('table.small', { timeout: 240000 }); await page.waitForTimeout(800);
 await page.screenshot({ path: '/tmp/st3.png' });
+await page.click('.steps button >> nth=0'); await page.waitForTimeout(1500); await page.screenshot({ path: '/tmp/st4.png' });
 console.log(logs.join('\n'));
 await browser.close();
