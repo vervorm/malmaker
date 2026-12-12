@@ -70,7 +70,6 @@
     // stap 1 = vlakken: maldelen weg, vlakken en zones terug; stap 2/3 = maldelen tonen
     showMold = n !== 1;
     if (variant) refreshVariant(false);
-    if (n === 3) await openMasters();
   }
   let hiddenUids = $state([]);
   let hiddenRoles = $state([]);
@@ -751,7 +750,7 @@
             </details>
           {/if}
             <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
-            <button class="next" onclick={() => goStep(3)}>Volgende: moedermallen bekijken →</button>
+            <button class="next" onclick={() => goStep(3)}>Volgende: moedermallen →</button>
           {:else if step === 3}
           <h2>Moedermallen</h2>
           <label class="row"><input type="checkbox" bind:checked={mold.motherExport} /> Moedermal per uniek gipsdeel meeëxporteren</label>
@@ -763,7 +762,7 @@
             </div>
             <p class="muted">Per deel: de master op een bodemplaat (open gipsvlak tegen de bodem, in de beste richting) en een los kader dat rond de bodemplaat schuift. Het siliconenvolume staat in de stuklijst.</p>
           {/if}
-          <button class="ghost" disabled={!!busy} onclick={openMasters}>Opnieuw berekenen met deze instellingen</button>
+          <button class={view === 'master' ? 'ghost' : 'primary'} disabled={!!busy} onclick={openMasters}>{view === 'master' ? 'Opnieuw berekenen met deze instellingen' : 'Masters en siliconen mallen berekenen'}</button>
           {#if view === 'master'}
             <table class="small">
               <thead><tr><th></th><th>Onderdeel</th><th>open</th><th>kader (mm)</th><th>siliconen</th></tr></thead>
