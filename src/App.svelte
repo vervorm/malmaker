@@ -70,6 +70,8 @@
     // stap 1 = vlakken: maldelen weg, vlakken en zones terug; stap 2/3 = maldelen tonen
     showMold = n !== 1;
     if (variant) refreshVariant(false);
+    // moedermallen al berekend voor deze maldelen: meteen terug tonen
+    if (n === 3 && masterCache?.key === motherKey()) await openMasters();
   }
   let hiddenUids = $state([]);
   let hiddenRoles = $state([]);
@@ -638,13 +640,13 @@
                 <span>vlak</span>
                 <input type="number" step="0.5" bind:value={pl.pos} onchange={() => onPlanePos(a, pl)} />
                 {#if !multi}
-                  <span class="stepper" title="Herhalen: recht stuk van 1 raster invoegen in dit vlak">
+                  <span class="stepper" title="Herhalen: recht stuk van 1 raster invoegen in dit vlak" onpointerdown={(e) => e.stopPropagation()}>
                     <button onclick={() => { pl.count = Math.max(0, pl.count - 1); changed(); }}>−</button>
                     <b title="herhalingen">+{pl.count}</b>
                     <button onclick={() => { pl.count += 1; changed(); }}>+</button>
                   </span>
                 {:else}<span></span>{/if}
-                <button class="ghost x" title="Vlak verwijderen" onclick={() => removePlane(a, k)}>✕</button>
+                <button class="ghost x" title="Vlak verwijderen" onpointerdown={(e) => e.stopPropagation()} onclick={() => removePlane(a, k)}>✕</button>
               </div>
               {#if !pl.valid}<p class="warn">Vlak {pl.pos}: {pl.note}. Een ingevoegd stuk sluit hier niet zonder knik aan.</p>{/if}
               {#if multi && k < ax.planes.length - 1}
