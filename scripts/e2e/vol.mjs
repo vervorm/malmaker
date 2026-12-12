@@ -1,0 +1,14 @@
+import { createRequire } from 'node:module';
+const require = createRequire('/usr/local/lib/node_modules/');
+const { chromium } = require('playwright');
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+await page.goto('http://localhost:4173/');
+await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
+await page.setInputFiles('input[type=file] >> nth=0', process.argv[2]);
+await page.waitForSelector('.axis', { timeout: 60000 }); await page.waitForTimeout(800);
+await page.click('.steps button >> nth=1'); await page.click('button.primary'); await page.waitForSelector('table', { timeout: 240000 });
+console.log(await page.$eval('aside section p.muted', e => e.textContent));
+console.log((await page.$$eval('tbody tr', trs => trs.map(t => [...t.children].slice(2, 7).map(c => c.textContent).join(' | ')))).join('\n'));
+await page.screenshot({ path: '/tmp/vol.png', clip: { x: 0, y: 0, width: 360, height: 950 } });
+await browser.close();

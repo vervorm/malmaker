@@ -466,7 +466,7 @@
             ? { level: 'ok', text: 'gietbaar', dir: d.label, side: sideName(piece0, d, res.outer) }
             : { level: 'zwaar', text: `niet gietbaar: ondersnijding ${d.vol < 100 ? Math.round(d.vol) + " mm³" : (d.vol / 1000).toFixed(1) + " cm³"}, tot ${d.maxDepth.toFixed(0)} mm diep`, why, dir: d.label, side: sideName(piece0, d, res.outer) };
         }
-        return { uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, keys: p.keys, cast, color: palette(res.pieces.find((q) => q.uid === p.uid).group) };
+        return { uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, volume: p.volume, type: p.type, keys: p.keys, cast, color: palette(res.pieces.find((q) => q.uid === p.uid).group) };
       });
       moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z }, pour: res.pourInfo };
       moldStale = false;
@@ -757,15 +757,15 @@
         <section>
           {#if step === 2}
           <h2>Stuklijst</h2>
-          <p class="muted">{moldInfo.total} maldelen, {moldInfo.unique} unieke ({(moldInfo.ms / 1000).toFixed(1)} s).</p>
+          <p class="muted">{moldInfo.total} maldelen, {moldInfo.unique} unieke ({(moldInfo.ms / 1000).toFixed(1)} s) · gips totaal <b>{(parts.filter((q) => q.type === 'mal').reduce((t, q) => t + q.volume * q.count, 0) / 1e6).toFixed(2)} l</b></p>
           <table>
-            <thead><tr><th></th><th></th><th>Onderdeel</th><th>×</th><th>Maat (mm)</th><th>M/F</th><th title="Gietbaarheid in een open siliconen moedermal">Giet</th></tr></thead>
+            <thead><tr><th></th><th></th><th>Onderdeel</th><th>×</th><th>Maat (mm)</th><th title="Volume per stuk">cm³</th><th>M/F</th><th title="Gietbaarheid in een open siliconen moedermal">Giet</th></tr></thead>
             <tbody>
               {#each parts as p}
                 <tr class:sel={selected === p.uid} onclick={() => selectPart(p.uid)}>
                   <td><button class="eye" class:off={hiddenUids.includes(p.uid)} title="Tonen / verbergen" onclick={(e) => { e.stopPropagation(); toggleUid(p.uid); }}>{hiddenUids.includes(p.uid) ? '◌' : '👁'}</button></td>
                   <td><i style="background:{p.color}"></i></td><td>{p.uid}</td><td>{p.count}</td>
-                  <td>{p.dims.join('×')}</td><td>{p.keys ? `${p.keys.m}/${p.keys.f}` : ''}</td>
+                  <td>{p.dims.join('×')}</td><td>{Math.round(p.volume / 1000)}</td><td>{p.keys ? `${p.keys.m}/${p.keys.f}` : ''}</td>
                   <td>{#if p.cast}<span class="cast {p.cast.level}" title="{p.cast.text}; {p.cast.side} ({p.cast.dir}){p.cast.why ? '. ' + p.cast.why : ''}"></span>{/if}</td>
                 </tr>
               {/each}
