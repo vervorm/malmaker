@@ -435,7 +435,7 @@
       let extra = null;
       const floors = res.pieces.filter((p) => p.plan === 'vloer');
       if (floors.length && floors.every((p) => (p.keys?.f || 0) > 0) && base) {
-        const r2 = G.buildMold(base, { ...mold, closed: false, pourAt: null, seams: [0, 1, 2].map((a) => { const q = planOf(a, true).seams; return a < 2 && q.length > 2 ? [q[0], q[q.length - 1]] : q; }) });
+        const r2 = G.buildMold(base, { ...mold, closed: false, floorOnly: true, pourAt: null, seams: [0, 1, 2].map((a) => { const q = planOf(a, true).seams; return a < 2 && q.length > 2 ? [q[0], q[q.length - 1]] : q; }) });
         const f = r2.pieces.find((p) => p.plan === 'vloer');
         if (f && !(f.keys?.f)) Object.assign(f, { uid: 'onder-vloer-4M', count: 1, group: res.pieces.reduce((g, q) => Math.max(g, q.group || 0), 0) + 1, extra: true }), extra = f;
       }

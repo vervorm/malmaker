@@ -1,0 +1,10 @@
+import { initNode } from './node-oc.mjs';
+import fs from 'node:fs';
+const R = await initNode();
+const G = await import('../src/lib/geom.js');
+const [f, cfgf, closed] = process.argv.slice(2);
+const shape = G.solidsOf(await R.importSTEP(new Blob([fs.readFileSync(f)])))[0];
+const J = JSON.parse(fs.readFileSync(cfgf));
+const seams = J.assen.map(q => G.seamsForAxis({ ...q, extra: [] }));
+const m = G.buildMold(shape, { ...J.mal, closed: closed === 'closed', seams });
+console.log(m.pieces.length, 'stukken', m.ms, 'ms', JSON.stringify(m.times));

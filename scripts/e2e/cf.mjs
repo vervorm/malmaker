@@ -10,7 +10,7 @@ await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeo
 await page.setInputFiles('input[type=file] >> nth=0', '/tmp/cube-foot.step');
 await page.waitForSelector('.axis', { timeout: 60000 });
 await page.setInputFiles('input[accept=".json"]', '/tmp/cf.json'); await page.waitForTimeout(1500);
-await page.click('button.primary');
+await page.click('.steps button >> nth=1'); await page.click('.topact button.primary');
 await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTimeout(800);
 const rows = await page.$$eval('tbody tr', trs => trs.map(t => [...t.children].map(c=>c.textContent.trim()).join(' ') + ' | ' + (t.querySelector('.cast')?.title || '')));
 await page.fill('input[type=range]', '30'); await page.dispatchEvent('input[type=range]', 'input'); await page.waitForTimeout(800); await page.screenshot({ path: '/tmp/cf.png' });

@@ -1,7 +1,7 @@
 // Kern van de malmaker: vorm analyseren, verlengen, maldelen en locks genereren.
 // Draait zowel in de browser als in Node (tests). Vereist dat setOC() al gebeurd is.
 import {
-  makeBox, makeCylinder, makeSphere, measureVolume, measureArea,
+  makeBox, makeCylinder, makeSphere, measureVolume, measureArea, makeCompound,
   measureDistanceBetween, basicFaceExtrusion, draw, Vector, getOC, cast, makeFace, Plane,
 } from 'replicad';
 import { castAnalysis } from './mother.js';
@@ -354,6 +354,7 @@ export function buildMold(vorm, opts) {
     }
   }
   let M = block.cut(cavity);
+  const T = { holte: Date.now() - t0 }; let tl = Date.now(); const lap = (k) => { T[k] = Date.now() - tl; tl = Date.now(); };
 
   // naden binnen de vorm
   // naden binnen de vorm, of exact op een buitenvlak ervan (aangeklikt vlak)
@@ -367,7 +368,7 @@ export function buildMold(vorm, opts) {
 
   const extras = [];
   const pieces = [];
-  for (let k = 0; k < Z.length - 1; k++) {
+  for (let k = 0; k < (opts.floorOnly ? 1 : Z.length - 1); k++) {
     for (let i = 0; i < X.length - 1; i++) {
       for (let j = 0; j < Y.length - 1; j++) {
         const cellBox = makeBox([X[i], Y[j], Z[k]], [X[i + 1], Y[j + 1], Z[k + 1]]);
@@ -385,6 +386,7 @@ export function buildMold(vorm, opts) {
     }
   }
 
+  lap('cellen');
   // vaste losrichting per deel (open gipsvlak = buitenkant van de mal)
   const lidK = closed ? Z.length - 2 : -1;
   for (const P of pieces) P.pull = pullFor(P, X, Y, lidK);
@@ -395,6 +397,7 @@ export function buildMold(vorm, opts) {
   const keyOpts = { ...opts, outer: { min: omin, max: omax } };
   // tussen dekselcellen van dezelfde strook geen tand (die worden samengevoegd)
   if (opts.tongue) addSplines(pieces, X, Y, Z, M, { ...opts, outer: { min: omin, max: omax }, lidSkip: closed ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
+  lap('locks');
   if (closed) {
     // dekselcellen met dezelfde index langs de herhaalas samenvoegen tot één strook
     const R = repAx === 0 ? X : Y;
@@ -444,9 +447,11 @@ export function buildMold(vorm, opts) {
     p.type = 'mal';
   }
   const all = [...pieces, ...extras.map((e) => ({ ...e, layerName: 'los', plan: e.type, type: e.type || 'stop' }))];
+  lap('deksel');
   classify(all);
+  lap('uniek');
   for (const p of all) if (p.fixedCount) p.count = p.fixedCount;
-  return { pieces: all, grid: { X, Y, Z }, outer: { min: omin, max: omax }, pour, pourInfo, ms: Date.now() - t0, lockLog };
+  return { pieces: all, grid: { X, Y, Z }, outer: { min: omin, max: omax }, pour, pourInfo, ms: Date.now() - t0, times: T, lockLog };
 }
 
 // ---------- losrichting ----------
@@ -497,12 +502,14 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
   const inner = (P) => P.plan === 'vloer' || P.plan === 'binnen';
   const splines = [];
   const cx = (X[0] + X[X.length - 1]) / 2, cy = (Y[0] + Y[Y.length - 1]) / 2;
+  const PT = { faces: 0, tong: 0, groove: 0, cutprev: 0, apply: 0 }; let pt = Date.now(); const plap = (k) => { PT[k] += Date.now() - pt; pt = Date.now(); };
   for (const A of pieces) {
     const nb = [[0, A.i + 1, A.j, A.layer, X[A.i + 1]], [1, A.i, A.j + 1, A.layer, Y[A.j + 1]], [2, A.i, A.j, A.layer + 1, Z[A.layer + 1]]];
     for (const [axis, i, j, k, pos] of nb) {
       for (const B of byCell.get(`${k},${i},${j}`) || []) {
         if (opts.lidSkip && axis === opts.lidSkip.axis && A.layer === opts.lidSkip.k && B.layer === opts.lidSkip.k) continue;
-        const fa = facesOnPlane(A.shape, axis, pos, 1), fb = facesOnPlane(B.shape, axis, pos, -1);
+        if (opts.floorOnly && A.plan !== 'vloer' && B.plan !== 'vloer') continue; // enkel de vloer nodig
+        pt = Date.now(); const fa = facesOnPlane(A.shape, axis, pos, 1), fb = facesOnPlane(B.shape, axis, pos, -1); plap('faces');
         if (!fa.length || !fb.length) continue;
         const o = [0, 1, 2].filter((v) => v !== axis);
         const rect = (fs) => {
@@ -557,10 +564,13 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
           const e = 0.5 * Math.tan(tgDraft * Math.PI / 180);   // overlap 0,5 mm onder het naadvlak: breedte/lengte compenseren
           const tongue = rib(o0.map((v, i) => v - nDir[i] * 0.5), uDir, nDir, -2, L + e, w + 2 * e, h + 0.5, tgDraft).intersect(M.clone())
             .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
+          plap('tong');
           const groove = rib(o0.map((v, i) => v - nDir[i] * 0.01), uDir, nDir, -2, L + clearance, w + 2 * clearance, h + clearance + 0.01, tgDraft);
           // kruisende tanden in dezelfde buurcel: de latere tand wijkt voor de groef van de eerdere
+          plap('groove');
           let tg = tongue;
           for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
+          plap('cutprev');
           splines.push({ Mp, Fp, groove });
           op(Mp).fuse.push(tg);
           op(Fp).cut.push(groove);
@@ -572,11 +582,26 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
     if (!p.plain) p.plain = p.shape;
     // eerst tanden, dan groeven: een groef mag nooit door een tand weer dichtgaan
     let s = p.shape;
-    for (const f of fuse) s = s.fuse(f);
-    for (const c of cut) s = s.cut(c);
+    // in één bewerking (compound) i.p.v. tand per tand: veel sneller; enkel als de gereedschappen elkaar niet raken
+    const apart = (list) => {
+      const bs = list.map((x) => x.boundingBox.bounds);
+      for (let u = 0; u < bs.length; u++) for (let v = u + 1; v < bs.length; v++)
+        if ([0, 1, 2].every((a) => bs[u][0][a] < bs[v][1][a] + 0.01 && bs[v][0][a] < bs[u][1][a] + 0.01)) return false;
+      return true;
+    };
+    const apply = (sh, list, how) => {
+      if (!list.length) return sh;
+      if (list.length > 1 && apart(list)) { try { return sh[how](makeCompound(list)); } catch {} }
+      for (const x of list) sh = sh[how](x);
+      return sh;
+    };
+    s = apply(s, fuse, 'fuse');
+    s = apply(s, cut, 'cut');
     p.shape = s;
     p.keys = { m: fuse.length, f: cut.length };
   }
+  PT.apply = Date.now() - pt;
+  if (typeof process !== 'undefined' && process.env?.PROF) console.log('splines', JSON.stringify(PT));
 }
 
 // stroken overspannen de kortste binnenmaat (tenzij lidAxis 'x' of 'y' gekozen is)
@@ -977,7 +1002,29 @@ function classify(pieces) {
   }
   // echte controle: een lid hoort enkel bij de groep als het door draaien rond Z (0/90/180/270°) samenvalt
   const ctr = (sh) => { const b = bounds(sh); return [0, 1, 2].map((a) => (b.min[a] + b.max[a]) / 2); };
+  // snelle vingerafdruk: per vlak oppervlakte + middelpunt t.o.v. het midden van de bounding box
+  const fpCache = new Map();
+  const fp = (sh) => {
+    if (fpCache.has(sh)) return fpCache.get(sh);
+    let r = null;
+    try {
+      const c = ctr(sh);
+      r = sh.faces.map((f) => { const m = f.center; return [measureArea(f), m.x - c[0], m.y - c[1], m.z - c[2]]; });
+    } catch {}
+    fpCache.set(sh, r); return r;
+  };
+  const key = (list, ang) => list.map(([A, x, y, z]) => {
+    const [u, v] = ang === 90 ? [-y, x] : ang === 180 ? [-x, -y] : ang === 270 ? [y, -x] : [x, y];
+    return `${Math.round(A)}|${Math.round(u * 2)}|${Math.round(v * 2)}|${Math.round(z * 2)}`;
+  }).sort().join(';');
+  const quick = (ref, sh) => {
+    const a = fp(ref), b = fp(sh);
+    if (!a || !b || a.length !== b.length) return false;
+    const ka = key(a, 0);
+    return [0, 90, 180, 270].some((ang) => key(b, ang) === ka);
+  };
   const congruent = (ref, sh) => {
+    if (quick(ref, sh)) return true;
     const v = safeVol(ref), cr = ctr(ref);
     for (const ang of [0, 90, 180, 270]) {
       try {
