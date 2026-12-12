@@ -95,3 +95,7 @@ button.next { width: 100%; margin-top: 12px; padding: 10px; font-weight: 600; }
 .toggle button + button { border-left: 1px solid var(--line); }
 .toggle button.on { background: var(--acc); color: #fff; }
 .toggle.small button { padding: 4px 8px; font-size: 11.5px; }
+
+.topact { margin: 0 0 14px; }
+.topact button { width: 100%; }
+.topact .warn { margin: 6px 0 0; }

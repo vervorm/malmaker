@@ -586,6 +586,16 @@
       <button class:on={step === 2} disabled={!hasBase || !!busy} onclick={() => goStep(2)}><b>2</b> Maldelen</button>
       <button class:on={step === 3} disabled={!moldInfo || moldStale || !!busy} onclick={() => goStep(3)}><b>3</b> Moedermallen</button>
     </nav>
+    {#if step === 2}
+      <div class="topact">
+        <button class="primary" disabled={!!busy} onclick={generate}>{moldInfo ? 'Maldelen opnieuw genereren' : 'Maldelen genereren'}</button>
+        {#if moldStale}<p class="warn">De variant is gewijzigd; genereer de maldelen opnieuw.</p>{/if}
+      </div>
+    {:else if step === 3 && moldInfo}
+      <div class="topact">
+        <button class="primary" disabled={!!busy} onclick={openMasters}>{view === 'master' ? 'Masters opnieuw berekenen' : 'Masters en siliconen mallen berekenen'}</button>
+      </div>
+    {/if}
     {#if step === 1}
     <section>
       <h2>Vorm</h2>
@@ -752,9 +762,6 @@
           {/if}
         </div>
 
-        {#if busy}<p class="busyline"><span class="spinner dark"></span>{busy}</p>{/if}
-        <button class="primary" disabled={!!busy} onclick={generate}>{moldInfo ? 'Maldelen opnieuw genereren' : 'Maldelen genereren'}</button>
-        {#if moldStale}<p class="warn">De variant is gewijzigd; genereer de maldelen opnieuw.</p>{/if}
       </section>
       {/if}
 
@@ -803,7 +810,6 @@
               <label>Speling rib<input type="number" min="0" step="0.05" bind:value={mold.motherRibTol} /></label>
             </div>
           {/if}
-          <button class={view === 'master' ? 'ghost' : 'primary'} disabled={!!busy} onclick={openMasters}>{view === 'master' ? 'Opnieuw berekenen met deze instellingen' : 'Masters en siliconen mallen berekenen'}</button>
           {#if view === 'master'}
             <table class="small">
               <thead><tr><th></th><th>Onderdeel</th><th>open</th><th>kader (mm)</th><th>siliconen</th></tr></thead>
