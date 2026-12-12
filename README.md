@@ -129,3 +129,8 @@ De rechte zones (zone kiezen, zoneband in 3D, uitlijning/naadverschuiving) zijn 
 - Gietgat = trechter (12 dec): "Diameter onderaan" (onderkant deksel) + "Hoek trechter"; gietstop volgt de trechter. "Zo groot mogelijk" geschrapt; de app toont de bovendiameter en waarschuwt als de strook zou breken. Let op: de trechter is een ondersnijding voor de gietstrook (open bovenkant).
 - Losse trechterkern (Steven koos 12 dec): per gietstrook een geprinte kegel (trechter + greep boven + centreerpen onder). De master van de gietstrook heeft het gat gevuld + dezelfde pen (siliconen krijgt een gaatje om de kern te centreren). Na het uitharden trek je de kern naar boven uit het gips; de gietbaarheidscheck kijkt naar de gietstrook met gevuld gat.
 - 12 dec: trechter en trechterkern teruggedraaid op vraag van Steven; enkel een recht gietgat.
+
+## Moedermal: bodem + 2 kaderhelften
+Per uniek gipsdeel 3 printdelen: `bodem-met-master` en 2× dezelfde `kaderhelft` (naad in het midden, helft B = helft A 180° gedraaid).
+Parameters (stap 3): Siliconen dikte (10), Bodem (2), Wand kader (2), Flens (13). Vast: afdichtrib R1 halfrond in het midden van de flens (ring op de bodem, rib/groef op de naad).
+Binnenmaat kader = master + 2× siliconen; buitenmaat = binnenmaat + 2× (wand + flens); kaderhoogte = master + siliconen.

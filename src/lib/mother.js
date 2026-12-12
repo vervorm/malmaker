@@ -4,7 +4,7 @@
 // recht omhoog uit de siliconen. Alles wat boven gipsmateriaal zit en onder het gipsvlak,
 // is siliconen die moet buigen: een ondersnijding.
 // We meten dat per richting met een raster van kolommen over de projectie van het deel.
-import { makeBox } from 'replicad';
+import { makeBox, makeCylinder } from 'replicad';
 
 export const DIRS = [
   { a: 0, s: 1, label: '+X' }, { a: 0, s: -1, label: '−X' },
@@ -113,21 +113,43 @@ export function orientDown(shape, dir) {
   return sh;
 }
 
-// Moedermal: bodemplaat met de master erop (open gipsvlak tegen de bodem) en een los kader
-// dat rond de bodemplaat schuift. Siliconen giet je tot 'sil' mm boven de master.
+// Moedermal in 3 printdelen (ontwerp Steven): bodem met de master erop en 2 identieke kaderhelften.
+// Kaderhelft = dunne wand + flens onderaan (ligt op de bodem) + flens op de naad (deelvlak x = 0).
+// Afdichting: halfronde rib (straal r) op de bodem in het midden van de onderflens, groef in het kader;
+// op de naad rib aan de ene kant, groef aan de andere: helft B = helft A 180° gedraaid.
+// Siliconen tot 'sil' mm rond en boven de master; het kader is meteen de buitenkant van de siliconen.
 export function motherMold(shape, dir, opts = {}) {
-  const sil = opts.sil ?? 8, base = opts.base ?? 3, wt = opts.wall ?? 2.4, cl = opts.clearance ?? 0.3;
+  const sil = opts.sil ?? 10, base = opts.base ?? 2, wt = opts.wall ?? 2, fl = opts.flange ?? 13;
+  const r = Math.min(opts.bead ?? 1, base * 0.6, wt * 0.6, fl / 4);
   let m = orientDown(shape, dir);
   const [mn, mx] = m.boundingBox.bounds;
   m = m.translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]);
   const W = mx[0] - mn[0], D = mx[1] - mn[1], H = mx[2] - mn[2];
-  const px = W / 2 + sil, py = D / 2 + sil;
-  const plate = makeBox([-px, -py, 0], [px, py, base]);
+  const px = W / 2 + sil, py = D / 2 + sil;            // binnenmaat kader = siliconenblok
+  const ox = px + wt + fl, oy = py + wt + fl;          // buitenmaat bodem en flenzen
+  const kh = base + H + sil;                           // bovenkant kader
+  const dx = px + wt + fl / 2, dy = py + wt + fl / 2;  // hartlijn ribben
+  const L = kh - base;
+  // rib/groef-ring op z = base (4 cilinders, hoeken overlappen)
+  const ring = () => makeCylinder(r, 2 * dx + 2 * r, [-dx - r, dy, base], [1, 0, 0])
+    .fuse(makeCylinder(r, 2 * dx + 2 * r, [-dx - r, -dy, base], [1, 0, 0]))
+    .fuse(makeCylinder(r, 2 * dy + 2 * r, [dx, -dy - r, base], [0, 1, 0]))
+    .fuse(makeCylinder(r, 2 * dy + 2 * r, [-dx, -dy - r, base], [0, 1, 0]));
+  const plate = makeBox([-ox, -oy, 0], [ox, oy, base]).fuse(ring());
   const masterOnPlate = plate.fuse(m);
-  const ix = px + cl, iy = py + cl, kh = base + H + sil;
-  const frame = makeBox([-ix - wt, -iy - wt, 0], [ix + wt, iy + wt, kh]).cut(makeBox([-ix, -iy, -1], [ix, iy, kh + 1]));
+  // kaderhelft (x <= 0)
+  const inner = () => makeBox([-px, -py, base - 1], [px, py, kh + 1]);
+  let frame = makeBox([-px - wt, -py - wt, base], [px + wt, py + wt, kh])      // wand
+    .fuse(makeBox([-ox, -oy, base], [ox, oy, base + wt]))                     // onderflens
+    .fuse(makeBox([-wt, -oy, base], [wt, oy, kh]))                            // naadflenzen
+    .cut(inner())
+    .intersect(makeBox([-ox - 1, -oy - 1, base - 1], [0, oy + 1, kh + 1]));
+  frame = frame.fuse(makeCylinder(r, L, [0, dy, base]))                       // rib op de naad
+    .cut(makeCylinder(r, L + 2, [0, -dy, base - 1]))                          // groef op de naad
+    .cut(ring());                                                             // groef onderaan
+  const frameB = frame.clone().rotate(180, [0, 0, 0], [0, 0, 1]);
   const silVol = (2 * px) * (2 * py) * (H + sil) - (opts.pieceVolume ?? 0);
-  const out = { masterOnPlate, frame, silMl: Math.round(silVol / 1000), size: [2 * (ix + wt), 2 * (iy + wt), kh], H };
+  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], H, base };
   if (opts.preview) {
     // siliconen mal: blok binnen het kader boven de bodem, min de master; omgedraaid (holte open naar boven)
     const silicone = makeBox([-px, -py, base], [px, py, base + H + sil]).cut(m);

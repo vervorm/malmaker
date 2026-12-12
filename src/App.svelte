@@ -39,14 +39,17 @@
     tongue: true, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
-    motherExport: true, motherSil: 8, motherBase: 3, motherWall: 2.4,
+    motherExport: true, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 13,
   };
   // ---------- instellingen bewaren (browser) ----------
   const STORE = 'malmaker:v1';
   const readStore = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
   const writeStore = (st) => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch {} };
   const saved0 = readStore();
-  let mold = $state({ ...MOLD_DEFAULTS, ...(saved0.mal || {}), pourAt: null });
+  // oude moedermal-instellingen (los kader) vervangen door de nieuwe standaard (bodem + 2 kaderhelften)
+  const savedMal = { ...(saved0.mal || {}) };
+  if (savedMal.motherFlange == null) { delete savedMal.motherSil; delete savedMal.motherBase; delete savedMal.motherWall; }
+  let mold = $state({ ...MOLD_DEFAULTS, ...savedMal, pourAt: null });
   let shapeKey = '';
   let restoredMsg = $state('');
   let selPlane = $state(null); // {key, kind, a, k?, pos}
@@ -78,7 +81,7 @@
   let masterRows = $state([]);
   let moldOuter = null;
   let masterCache = null; // {key, rows:[{uid, dir, mm}]}
-  const ROLES = [['gips', 'gipsdeel'], ['master', 'master (print)'], ['kader', 'kader'], ['siliconen', 'siliconen mal']];
+  const ROLES = [['gips', 'gipsdeel'], ['master', 'master (print)'], ['kader', 'kaderhelften'], ['siliconen', 'siliconen mal']];
 
   function keyFor(i) {
     const b = G.bounds(solids[i]);
@@ -473,14 +476,14 @@
     });
   }
 
-  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall].join('|'); }
+  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange].join('|'); }
   function computeMasters() {
     const key = motherKey();
     if (masterCache?.key === key) return masterCache.rows;
     const rows = [];
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
       const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
-      const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, pieceVolume: p.volume, preview: true });
+      const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, pieceVolume: p.volume, preview: true });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
     masterCache = { key, rows };
@@ -500,7 +503,8 @@
         items.push({ uid: r.uid, role: 'label', label: `${r.uid} ×${r.count} · open ${r.dir.label}`, labelAt: [-colW * 0.45, 0, 0], labelW: colW * 0.95, pos: [x, rowD * 0.75, 0] });
         items.push({ uid: r.uid, role: 'gips', color, ...msh(r.mm.gipsUp), pos: [x, 0, 0] });
         items.push({ uid: r.uid, role: 'master', color: '#7d8fa6', ...msh(r.mm.masterOnPlate), pos: [x, -rowD, 0] });
-        items.push({ uid: r.uid, role: 'kader', color: '#9a9a9a', opacity: 0.28, ...msh(r.mm.frame), pos: [x, -rowD, 0] });
+        items.push({ uid: r.uid, role: 'kader', color: '#9a9a9a', opacity: 0.35, ...msh(r.mm.frame), pos: [x, -rowD, 0] });
+        items.push({ uid: r.uid, role: 'kader', color: '#b4b4b4', opacity: 0.35, ...msh(r.mm.frameB), pos: [x, -rowD, 0] });
         items.push({ uid: r.uid, role: 'siliconen', color: '#ef9fb3', opacity: 0.9, ...msh(r.mm.silicone), pos: [x, -2 * rowD, 0] });
       });
       // printdelen zonder siliconen mal (gietstop): rechts erbij, in de rij van de masters
@@ -545,7 +549,7 @@
     await work('Exporteren…', async () => {
       const { seams } = cutsAndSeams();
       await exportZip({ pieces: moldPieces, variant, name: fileName || 'mal',
-        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, rows: computeMasters() } : null,
+        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, rows: computeMasters() } : null,
         params: { bestand: fileName, assen: $state.snapshot(axes), naden: seams, mal: $state.snapshot(mold) } });
     });
   }
@@ -789,8 +793,9 @@
           {#if mold.motherExport}
             <div class="grid2">
               <label title="Siliconen rondom en boven de master">Siliconen dikte<input type="number" min="3" step="1" bind:value={mold.motherSil} /></label>
-              <label>Bodemplaat<input type="number" min="1" step="0.5" bind:value={mold.motherBase} /></label>
+              <label>Bodem<input type="number" min="1.5" step="0.5" bind:value={mold.motherBase} /></label>
               <label>Wand kader<input type="number" min="1" step="0.2" bind:value={mold.motherWall} /></label>
+              <label>Flens<input type="number" min="5" step="1" bind:value={mold.motherFlange} /></label>
             </div>
           {/if}
           <button class={view === 'master' ? 'ghost' : 'primary'} disabled={!!busy} onclick={openMasters}>{view === 'master' ? 'Opnieuw berekenen met deze instellingen' : 'Masters en siliconen mallen berekenen'}</button>
