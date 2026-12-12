@@ -723,7 +723,7 @@
       </section>
       {/if}
 
-      {#if moldInfo}
+      {#if moldInfo && step !== 1}
         <section>
           {#if step === 2}
           <h2>Stuklijst</h2>
@@ -753,7 +753,7 @@
           {/if}
             <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
             <button class="next" onclick={() => goStep(3)}>Volgende: moedermallen bekijken →</button>
-          {:else}
+          {:else if step === 3}
           <h2>Moedermallen</h2>
           <label class="row"><input type="checkbox" bind:checked={mold.motherExport} /> Moedermal per uniek gipsdeel meeëxporteren</label>
           {#if mold.motherExport}
