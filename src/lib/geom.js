@@ -561,11 +561,11 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
           // zodat de vloer niet naar onder uit de mal valt; de siliconen rekt over tand/groef bij het lossen
           if (p === 2 && ps < 0 && axis !== 2) {
             const avail = thick - tgDist;                      // ruimte tussen onderkant en 'tgDist' onder de holte
-            const wH = Math.min(w, avail - 4);
-            const mg = h + 3;                                  // vrij van de hoek (kruisende tanden)
-            const half = (hi[t] - lo[t]) / 2 - mg;
-            if (wH < 6 || half < wH / 2 + 2) { log.push(`${tag}: te weinig plaats voor een horizontale tand`); continue; }
-            const zc = outer.min[2] + 2 + wH / 2 + Math.max(0, (avail - 4 - wH) / 2);
+            const mg = h + clearance + 1;                      // vrij van de hoek (kruisende tanden)
+            const half = (hi[t] - lo[t]) / 2 - mg;             // halve lengte vanaf het midden van de naad
+            const wH = Math.min(w, avail - 3, 2 * half);       // korte naad / dunne vloer: smallere tand
+            if (wH < 5) { log.push(`${tag}: te weinig plaats voor een horizontale tand`); continue; }
+            const zc = outer.min[2] + 1.5 + wH / 2 + Math.max(0, (avail - 3 - wH) / 2);
             const mid = [...q]; mid[2] = zc;
             const uP = [0, 0, 0]; uP[t] = 1; const uM = [0, 0, 0]; uM[t] = -1;
             const nDir = [0, 0, 0]; nDir[axis] = sign;
