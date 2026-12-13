@@ -122,3 +122,8 @@ table.walls select { font-size: 12px; max-width: 110px; }
 label.mini { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; }
 label.mini input[type=number] { width: 46px; }
 .cardhead button { width: auto; flex: 0 0 auto; }
+
+.sec { display: inline-flex; align-items: center; gap: 4px; }
+.sec button { border: 1px solid #d6d2c6; background: #fff; border-radius: 6px; padding: 2px 8px; font: inherit; cursor: pointer; }
+.sec button.on { background: #2b2a26; color: #fff; border-color: #2b2a26; }
+.sec input[type=range] { width: 120px; }

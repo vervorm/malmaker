@@ -72,6 +72,7 @@ export class Viewer {
     const m = new THREE.Mesh(meshToGeometry(mesh), mat); m.userData.vorm = true;
     this.vormGroup.add(m);
     if (edges) this.vormGroup.add(new THREE.LineSegments(edgesToGeometry(edges), new THREE.LineBasicMaterial({ color: 0x5b5446 })));
+    if (this.sec) this._applySection();
   }
   setVormOpacity(o) {
     this.vormGroup.children.forEach((c) => { if (c.isMesh) { c.material.opacity = o; c.material.transparent = o < 1; c.material.depthWrite = o >= 1; } });
@@ -91,8 +92,39 @@ export class Viewer {
       this.pieceGroup.add(g);
       this.pieces.push(g);
     }
+    if (this.sec) this._applySection();
   }
   showPieces(v) { this.pieceGroup.visible = v; }
+  // ---- doorsnede: axis 0/1/2 of null, t 0..1 over de zichtbare inhoud, flip = andere helft tonen ----
+  setSection(axis, t = 0.5, flip = false) {
+    this.sec = axis == null ? null : { axis, t, flip };
+    this._applySection();
+  }
+  _applySection() {
+    const groups = [this.pieceGroup, this.vormGroup, this.motherGroup].filter(Boolean);
+    for (const c of this._caps || []) c.parent?.remove(c);
+    this._caps = [];
+    const setClip = (planes) => groups.forEach((g) => g.traverse((o) => { if (o.material && !o.isSprite) { o.material.clippingPlanes = planes; o.material.needsUpdate = true; } }));
+    if (!this.sec) { setClip(null); this.renderer.localClippingEnabled = false; this.secPlane = null; return; }
+    const box = new THREE.Box3();
+    for (const g of groups) if (g.visible && g.children.length) box.expandByObject(g);
+    if (box.isEmpty()) return;
+    const a = this.sec.axis, lo = box.min.getComponent(a), hi = box.max.getComponent(a);
+    const pos = lo + (hi - lo) * this.sec.t;
+    const n = new THREE.Vector3(); n.setComponent(a, this.sec.flip ? 1 : -1);
+    const plane = new THREE.Plane(n, this.sec.flip ? -pos : pos); // behoudt de kant waar n·p + c >= 0
+    this.secPlane = plane; this.secPos = pos;
+    this.renderer.localClippingEnabled = true;
+    setClip([plane]);
+    // 'dop': binnenkant van elk deel effen en donkerder, zodat de snede gevuld lijkt
+    for (const g of [this.pieceGroup, this.motherGroup].filter(Boolean)) g.traverse((o) => {
+      if (!o.isMesh || o.userData.cap || o.material.transparent) return;
+      const c = o.material.color ? o.material.color.clone().multiplyScalar(0.62) : new THREE.Color(0x555555);
+      const cap = new THREE.Mesh(o.geometry, new THREE.MeshBasicMaterial({ color: c, side: THREE.BackSide, clippingPlanes: [plane] }));
+      cap.userData.cap = true; cap.raycast = () => {};
+      o.add(cap); this._caps.push(cap);
+    });
+  }
   setExplode(f) {
     for (const g of this.pieces) { const d = g.userData.dir; g.position.set(d[0] * f, d[1] * f, d[2] * f); }
   }
@@ -157,6 +189,7 @@ export class Viewer {
       this.motherGroup.add(g);
       this.motherItems.push(g);
     }
+    if (this.sec) this._applySection();
   }
   _label(text, at, w = 120) {
     const c = document.createElement('canvas'); c.width = 1024; c.height = 96;
