@@ -557,6 +557,30 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
           // over de volle celdiepte in de losrichting: de groef heeft nergens een bodem
           // tand en groef open aan het open gipsvlak (buitenkant), met ronde kop op 'tgDist' van de holte
           const thick = p === 2 ? (ps < 0 ? floor : lid) : wall;
+          // staande naad aan een vloer (losrichting onder): de tand ligt HORIZONTAAL langs de naad (Steven 13 dec),
+          // zodat de vloer niet naar onder uit de mal valt; de siliconen rekt over tand/groef bij het lossen
+          if (p === 2 && ps < 0 && axis !== 2) {
+            const avail = thick - tgDist;                      // ruimte tussen onderkant en 'tgDist' onder de holte
+            const wH = Math.min(w, avail - 4);
+            const mg = h + 3;                                  // vrij van de hoek (kruisende tanden)
+            const half = (hi[t] - lo[t]) / 2 - mg;
+            if (wH < 6 || half < wH / 2 + 2) { log.push(`${tag}: te weinig plaats voor een horizontale tand`); continue; }
+            const zc = outer.min[2] + 2 + wH / 2 + Math.max(0, (avail - 4 - wH) / 2);
+            const mid = [...q]; mid[2] = zc;
+            const uP = [0, 0, 0]; uP[t] = 1; const uM = [0, 0, 0]; uM[t] = -1;
+            const nDir = [0, 0, 0]; nDir[axis] = sign;
+            const e = 0.5 * Math.tan(tgDraft * Math.PI / 180);
+            const two = (o, ww, hh, LL) => rib(o, uP, nDir, 0, LL, ww, hh, tgDraft).fuse(rib(o, uM, nDir, 0, LL, ww, hh, tgDraft));
+            const tongue = two(mid.map((v, i) => v - nDir[i] * 0.5), wH + 2 * e, h + 0.5, half + e).intersect(M.clone())
+              .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
+            const groove = two(mid.map((v, i) => v - nDir[i] * 0.01), wH + 2 * clearance, h + clearance + 0.01, half + clearance);
+            let tg = tongue;
+            for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
+            splines.push({ Mp, Fp, groove });
+            op(Mp).fuse.push(tg);
+            op(Fp).cut.push(groove);
+            continue;
+          }
           const L = Math.max(w / 2 + 2, thick - tgDist);
           const o0 = [...q]; o0[p] = ps > 0 ? outer.max[p] : outer.min[p];
           const uDir = [0, 0, 0]; uDir[p] = -ps;              // van de buitenkant naar binnen

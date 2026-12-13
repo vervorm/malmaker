@@ -163,3 +163,6 @@ Het laatste vormbestand wordt in de browser bewaard (IndexedDB). Bij herladen le
 
 ## In de Claude app
 De gewone build (`npm run build`, map `dist/`) staat ook als artifact in de Claude app. Downloads lopen daar via de downloads-capability van het artifact (bevestiging per bestand); buiten Claude gewoon via de browser.
+
+## Horizontale tand aan de vloer (v1.7.0)
+Staande naden aan een vloerdeel (vloer-wand, vloer-hoek, vloer-vloer) krijgen een HORIZONTALE tand langs de naad in plaats van een verticale: de vloer kan zo niet meer naar onder uit de mal vallen. De siliconen rekt bij het lossen over tand of groef (Steven: zoals bij elke F). Breedte = min(tandbreedte, vloer − afstand tot holte − 4), tussen 2 mm boven de onderkant en 'Afstand tot holte' onder de vorm; ronde koppen aan beide einden, vrij van de hoeken. M/F volgt de bestaande regels (vloer tegen wand: vloer M). Een draaglip (v1.6.0) is teruggedraaid.
