@@ -560,20 +560,31 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
           // staande naad aan een vloer (losrichting onder): de tand ligt HORIZONTAAL langs de naad (Steven 13 dec),
           // zodat de vloer niet naar onder uit de mal valt; de siliconen rekt over tand/groef bij het lossen
           if (p === 2 && ps < 0 && axis !== 2) {
+            // eigen instellingen voor de vloertand (Steven 13 dec): breedte (hoogte in Z), hoogte, flank, volle lengte
+            const fw = opts.fgWidth ?? w, fh = opts.fgHeight ?? h, fd = opts.fgDraft ?? tgDraft, full = !!opts.fgFull;
             const avail = thick - tgDist;                      // ruimte tussen onderkant en 'tgDist' onder de holte
-            const mg = h + clearance + 1;                      // vrij van de hoek (kruisende tanden)
-            const half = (hi[t] - lo[t]) / 2 - mg;             // halve lengte vanaf het midden van de naad
-            const wH = Math.min(w, avail - 3, 2 * half);       // korte naad / dunne vloer: smallere tand
+            const mg = fh + clearance + 1;                     // vrij van de hoek (kruisende tanden)
+            const half = (hi[t] - lo[t]) / 2 - (full ? 0 : mg); // halve lengte vanaf het midden van de naad
+            const wH = Math.min(fw, avail - 3, full ? Infinity : 2 * half); // korte naad / dunne vloer: smallere tand
             if (wH < 5) { log.push(`${tag}: te weinig plaats voor een horizontale tand`); continue; }
             const zc = outer.min[2] + 1.5 + wH / 2 + Math.max(0, (avail - 3 - wH) / 2);
             const mid = [...q]; mid[2] = zc;
-            const uP = [0, 0, 0]; uP[t] = 1; const uM = [0, 0, 0]; uM[t] = -1;
             const nDir = [0, 0, 0]; nDir[axis] = sign;
-            const e = 0.5 * Math.tan(tgDraft * Math.PI / 180);
-            const two = (o, ww, hh, LL) => rib(o, uP, nDir, 0, LL, ww, hh, tgDraft).fuse(rib(o, uM, nDir, 0, LL, ww, hh, tgDraft));
-            const tongue = two(mid.map((v, i) => v - nDir[i] * 0.5), wH + 2 * e, h + 0.5, half + e).intersect(M.clone())
-              .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
-            const groove = two(mid.map((v, i) => v - nDir[i] * 0.01), wH + 2 * clearance, h + clearance + 0.01, half + clearance);
+            const e = 0.5 * Math.tan(fd * Math.PI / 180);
+            const wTop = (ww, hh) => Math.max(1, ww - 2 * hh * Math.tan(fd * Math.PI / 180));
+            let tongue, groove;
+            if (full) {
+              // recht profiel over de volle naad (open aan beide einden)
+              tongue = spline(mid, axis, 2, t, sign, lo[t], hi[t], wH + 2 * e, wTop(wH + 2 * e, fh + 0.5), fh, 0.5);
+              groove = spline(mid, axis, 2, t, sign, lo[t], hi[t], wH + 2 * clearance, wTop(wH + 2 * clearance, fh + clearance), fh + clearance, 0.01);
+            } else {
+              const uP = [0, 0, 0]; uP[t] = 1; const uM = [0, 0, 0]; uM[t] = -1;
+              const two = (o, ww, hh, LL) => rib(o, uP, nDir, 0, LL, ww, hh, fd).fuse(rib(o, uM, nDir, 0, LL, ww, hh, fd));
+              tongue = two(mid.map((v, i) => v - nDir[i] * 0.5), wH + 2 * e, fh + 0.5, half + e);
+              groove = two(mid.map((v, i) => v - nDir[i] * 0.01), wH + 2 * clearance, fh + clearance + 0.01, half + clearance);
+            }
+            tongue = tongue.intersect(M.clone())
+              .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - fh - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + fh + 1 : v))));
             let tg = tongue;
             for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
             splines.push({ Mp, Fp, groove });
