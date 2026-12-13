@@ -4,7 +4,7 @@
   import { initOC } from './lib/occ.js';
   import { Viewer } from './lib/viewer.js';
   import * as G from './lib/geom.js';
-  import { exportZip, download } from './lib/export.js';
+  import { exportZip, exportPlates, download } from './lib/export.js';
   import { castAnalysis, motherMold, motherEstimate, wallInfo, DIRS } from './lib/mother.js';
   import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
   import { saveLast, loadLast } from './lib/lastfile.js';
@@ -36,7 +36,7 @@
   let pickMsg = $state('');
 
   const MOLD_DEFAULTS = {
-    wall: 35, floor: 30, closed: false, lid: 25, rim: 10, pourD: 30, clearance: 0.3,
+    bed: 420, wall: 35, floor: 30, closed: false, lid: 25, rim: 10, pourD: 30, clearance: 0.3,
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
     tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, fgFull: false, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
@@ -703,6 +703,13 @@
     viewer.setVormOpacity(moldInfo && showMold ? 0.35 : 1);
   });
 
+  let plateMsg = $state('');
+  async function doPlates() {
+    await work('Printplaten maken…', async () => {
+      const r = await exportPlates({ pieces: moldPieces.filter((p) => !p.extra), name: fileName || 'mal', bed: mold.bed || 420 });
+      plateMsg = `${r.plates} printpla${r.plates === 1 ? 'at' : 'ten'} van ${mold.bed} × ${mold.bed}` + (r.tooBig.length ? `; te groot: ${r.tooBig.join(', ')}` : '');
+    });
+  }
   async function doExport() {
     await work('Exporteren…', async () => {
       const { seams } = cutsAndSeams();
@@ -963,6 +970,11 @@
             </details>
           {/if}
             <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
+            <div class="platerow">
+              <button onclick={doPlates}>Alle blokken op printplaat (STL)</button>
+              <label>Plaat (mm)<input type="number" min="100" step="10" bind:value={mold.bed} /></label>
+            </div>
+            {#if plateMsg}<p class="muted">{plateMsg}</p>{/if}
             <button class="next" onclick={() => goStep(3)}>Volgende: moedermallen →</button>
           {:else if step === 3}
           <h2>Moedermallen</h2>

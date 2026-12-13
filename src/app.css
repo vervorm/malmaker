@@ -127,3 +127,6 @@ label.mini input[type=number] { width: 46px; }
 .sec button { border: 1px solid #d6d2c6; background: #fff; border-radius: 6px; padding: 2px 8px; font: inherit; cursor: pointer; }
 .sec button.on { background: #2b2a26; color: #fff; border-color: #2b2a26; }
 .sec input[type=range] { width: 120px; }
+.platerow { display: flex; align-items: end; gap: 8px; margin: 6px 0; }
+.platerow label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); }
+.platerow input { width: 80px; }
