@@ -173,3 +173,6 @@ Staande naden aan een vloerdeel (vloer-wand, vloer-hoek, vloer-vloer) krijgen ee
 
 ## v2.0.1
 L-hoek (v2.1.0) teruggedraaid op vraag van Steven: te complex. Functioneel gelijk aan v2.0.0.
+
+## v2.0.2
+Doorsnede: omtreklijn rond elk snijvlak, arcering in de kleur van het blok op witte ondergrond.

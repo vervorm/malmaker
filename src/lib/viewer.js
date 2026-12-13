@@ -205,7 +205,7 @@ export class Viewer {
   }
   _applySection() {
     const groups = [this.pieceGroup, this.vormGroup, this.motherGroup].filter(Boolean);
-    for (const c of this._caps || []) c.parent?.remove(c);
+    for (const c of this._caps || []) { c.parent?.remove(c); if (c.isLineSegments) c.geometry.dispose(); }
     this._caps = [];
     const setClip = (planes) => groups.forEach((g) => g.traverse((o) => { if (o.material && !o.isSprite) { o.material.clippingPlanes = planes; o.material.needsUpdate = true; } }));
     if (!this.sec) { setClip(null); this.renderer.localClippingEnabled = false; this.secPlane = null; return; }
@@ -222,20 +222,50 @@ export class Viewer {
     // 'dop': binnenkant van elk deel effen en donkerder, zodat de snede gevuld lijkt
     for (const g of [this.pieceGroup, this.motherGroup].filter(Boolean)) g.traverse((o) => {
       if (!o.isMesh || o.userData.cap || o.material.transparent) return;
-      const c = o.material.color ? o.material.color.clone().multiplyScalar(0.62) : new THREE.Color(0x555555);
-      const mat = new THREE.MeshBasicMaterial({ color: c, side: THREE.BackSide, clippingPlanes: [plane] });
-      // arcering: schuine lijnen in schermruimte
+      // arcering in de kleur van het blok op een witte ondergrond (Steven 13 dec)
+      const c = o.material.color ? o.material.color.clone().multiplyScalar(0.8) : new THREE.Color(0x555555);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, clippingPlanes: [plane] });
       mat.onBeforeCompile = (sh) => {
-        sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>',
-          '#include <dithering_fragment>\n  if (mod(gl_FragCoord.x + gl_FragCoord.y, 12.0) < 2.5) gl_FragColor.rgb *= 0.35;');
+        sh.uniforms.hatch = { value: c };
+        sh.fragmentShader = 'uniform vec3 hatch;\n' + sh.fragmentShader.replace('#include <dithering_fragment>',
+          '#include <dithering_fragment>\n  if (mod(gl_FragCoord.x + gl_FragCoord.y, 10.0) < 3.0) gl_FragColor.rgb = hatch;');
       };
       const cap = new THREE.Mesh(o.geometry, mat);
       cap.userData.cap = true; cap.raycast = () => {};
       o.add(cap); this._caps.push(cap);
+      // rand rond het snijvlak: snijlijnen van de driehoeken met het vlak
+      const rim = this._sectionLines(o, plane);
+      if (rim) { o.add(rim); this._caps.push(rim); }
     });
+  }
+  // snijlijnen van een mesh met een vlak (wereldcoördinaten), als lijnen in de lokale ruimte van de mesh
+  _sectionLines(o, plane) {
+    o.updateMatrixWorld(true);
+    const lp = plane.clone().applyMatrix4(new THREE.Matrix4().copy(o.matrixWorld).invert());
+    const pos = o.geometry.getAttribute('position'), idx = o.geometry.getIndex();
+    if (!pos) return null;
+    const n = idx ? idx.count : pos.count, out = [];
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+    const P = [A, B, C], d = [0, 0, 0];
+    for (let t = 0; t < n; t += 3) {
+      for (let k = 0; k < 3; k++) { P[k].fromBufferAttribute(pos, idx ? idx.getX(t + k) : t + k); d[k] = lp.distanceToPoint(P[k]); }
+      const pts = [];
+      for (let k = 0; k < 3; k++) {
+        const k2 = (k + 1) % 3, a = d[k], b = d[k2];
+        if ((a > 0) !== (b > 0) && Math.abs(a - b) > 1e-12) { const u = a / (a - b); pts.push(P[k].clone().lerp(P[k2], u)); }
+      }
+      if (pts.length === 2) out.push(pts[0].x, pts[0].y, pts[0].z, pts[1].x, pts[1].y, pts[1].z);
+    }
+    if (!out.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+    const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x222222 }));
+    l.userData.cap = true; l.raycast = () => {}; l.renderOrder = 2;
+    return l;
   }
   setExplode(f) {
     for (const g of this.pieces) { const d = g.userData.dir; g.position.set(d[0] * f, d[1] * f, d[2] * f); }
+    if (this.sec) this._applySection();
   }
   highlight(uid) {
     for (const g of this.pieces) {
