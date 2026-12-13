@@ -170,3 +170,13 @@ Staande naden aan een vloerdeel (vloer-wand, vloer-hoek, vloer-vloer) krijgen ee
 - v1.9.0: doorsnede in de 3D-weergave (balk onderaan: sectie – / X / Y / Z, schuif voor de positie, ⇄ andere helft); snedes worden effen donkerder gevuld. (Afronding van tanden in v1.10.0 weer weggehaald: te complex.) v1.10.0: snedes gearceerd (schuine lijnen).
 - v1.11.0: knop "iso" (orthografisch, isometrische kijkrichting) naast "perspectief"; toggle "maten": stap 1 B/D/H van de vorm, stap 2 kettingmaten per naad in X/Y/Z plus buitenmaat van de mal.
 - v1.12.0: navigatiekubus rechtsboven (Voor/Achter/Links/Rechts/Boven/Onder, assen X/Y/Z): draait mee met de weergave; klik op een vlak, rand of hoek = kijken vanuit die richting (werkt ook in iso).
+
+## L-hoek (v2.1.0)
+Per as X of Y met minstens 2 vlakken: **Recht / L-hoek**. Bij L-hoek draait de vorm na het laatste vlak 90° (naar +/− van de andere as).
+- **Verstek**: beide armen lopen tot op het diagonaalvlak door de binnenhoek (profiel overal gelijk).
+- **Volle afronding**: de doorsnede tussen de twee vlakken wordt rond de binnenhoek gedraaid (kwartcirkel).
+- **arm 2 +n**: hoe vaak de ruimte tussen de twee vlakken in de tweede arm herhaald wordt.
+
+Maldelen: elke arm heeft een eigen raster (naden lopen niet door de andere arm); de dwarsnaden van arm 1 komen terug in arm 2.
+Het binnenhoekstuk en de stukken in de buitenbocht kiezen zelf een zijdelingse losrichting als dat gietbaar is (geen ondersnijding),
+kleine losse snippers aan de holtewand (afronding bovenaan) worden bij het buurdeel gevoegd. Bij een gesloten mal blijven de dekselcellen losse delen.
