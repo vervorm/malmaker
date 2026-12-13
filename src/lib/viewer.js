@@ -24,7 +24,7 @@ export class Viewer {
     this.camera = new THREE.PerspectiveCamera(40, 1, 1, 20000);
     this.camera.up.set(0, 0, 1);
     this.camera.position.set(300, -400, 300);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     el.appendChild(this.renderer.domElement);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -205,7 +205,7 @@ export class Viewer {
   }
   _applySection() {
     const groups = [this.pieceGroup, this.vormGroup, this.motherGroup].filter(Boolean);
-    for (const c of this._caps || []) { c.parent?.remove(c); if (c.isLineSegments) c.geometry.dispose(); }
+    for (const c of this._caps || []) { c.parent?.remove(c); if (c.isLineSegments || c.userData.ownGeo) c.geometry.dispose(); }
     this._caps = [];
     const setClip = (planes) => groups.forEach((g) => g.traverse((o) => { if (o.material && !o.isSprite) { o.material.clippingPlanes = planes; o.material.needsUpdate = true; } }));
     if (!this.sec) { setClip(null); this.renderer.localClippingEnabled = false; this.secPlane = null; return; }
@@ -219,23 +219,42 @@ export class Viewer {
     this.secPlane = plane; this.secPos = pos;
     this.renderer.localClippingEnabled = true;
     setClip([plane]);
-    // 'dop': binnenkant van elk deel effen en donkerder, zodat de snede gevuld lijkt
+    // gevulde snede per deel (stencil): wit met arcering in de blokkleur, zonder dat binnenvlakken (tand/groef) doorschijnen
+    const size = box.getSize(new THREE.Vector3()).length() * 2 + 100;
+    let ord = 10;
     for (const g of [this.pieceGroup, this.motherGroup].filter(Boolean)) g.traverse((o) => {
       if (!o.isMesh || o.userData.cap || o.material.transparent) return;
-      // arcering in de kleur van het blok op een witte ondergrond (Steven 13 dec)
+      const st = (side, op) => new THREE.MeshBasicMaterial({
+        side, clippingPlanes: [plane], colorWrite: false, depthWrite: false, depthTest: false,
+        stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op,
+      });
+      for (const [side, op] of [[THREE.BackSide, THREE.IncrementWrapStencilOp], [THREE.FrontSide, THREE.DecrementWrapStencilOp]]) {
+        const m = new THREE.Mesh(o.geometry, st(side, op));
+        m.userData.cap = true; m.raycast = () => {}; m.renderOrder = ord;
+        o.add(m); this._caps.push(m);
+      }
       const c = o.material.color ? o.material.color.clone().multiplyScalar(0.8) : new THREE.Color(0x555555);
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, clippingPlanes: [plane] });
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+        stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc,
+        stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp,
+      });
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.hatch = { value: c };
         sh.fragmentShader = 'uniform vec3 hatch;\n' + sh.fragmentShader.replace('#include <dithering_fragment>',
           '#include <dithering_fragment>\n  if (mod(gl_FragCoord.x + gl_FragCoord.y, 10.0) < 3.0) gl_FragColor.rgb = hatch;');
       };
-      const cap = new THREE.Mesh(o.geometry, mat);
-      cap.userData.cap = true; cap.raycast = () => {};
-      o.add(cap); this._caps.push(cap);
-      // rand rond het snijvlak: snijlijnen van de driehoeken met het vlak
+      const cap = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+      const ctr = box.getCenter(new THREE.Vector3()); ctr.setComponent(a, pos);
+      cap.position.copy(ctr);
+      cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+      cap.userData.cap = true; cap.userData.ownGeo = true; cap.raycast = () => {}; cap.renderOrder = ord + 0.5;
+      cap.onAfterRender = (r) => r.clearStencil();
+      this.scene.add(cap); this._caps.push(cap);
+      ord += 1;
+      // rand rond het snijvlak
       const rim = this._sectionLines(o, plane);
-      if (rim) { o.add(rim); this._caps.push(rim); }
+      if (rim) { rim.renderOrder = ord + 1000; o.add(rim); this._caps.push(rim); }
     });
   }
   // snijlijnen van een mesh met een vlak (wereldcoördinaten), als lijnen in de lokale ruimte van de mesh

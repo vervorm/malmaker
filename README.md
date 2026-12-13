@@ -176,3 +176,6 @@ L-hoek (v2.1.0) teruggedraaid op vraag van Steven: te complex. Functioneel gelij
 
 ## v2.0.2
 Doorsnede: omtreklijn rond elk snijvlak, arcering in de kleur van het blok op witte ondergrond.
+
+## v2.0.3
+Snede gevuld via stencil: binnenvlakken (tand/groef) schijnen niet meer door de arcering.
