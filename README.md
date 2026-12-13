@@ -156,3 +156,7 @@ Stap 3, kaart Patroonplaten:
 
 ## Herladen
 Het laatste vormbestand wordt in de browser bewaard (IndexedDB). Bij herladen leest de app het opnieuw in en genereert de maldelen opnieuw als die er waren; je komt terug in dezelfde stap. Patronen (PNG's) moet je opnieuw laden.
+
+## Siliconenhoogte en maten (v1.5.0)
+- De verhoging voor de patroonplaat telt mee in de hoogte: kader en siliconen gaan zo hoog dat er overal 'Siliconen dikte' boven het hoogste punt van de master zit (ook in de ml-schatting).
+- Stap 3 toont maatlijnen (toggle "maten"): gipsdeel B/D/H, kader buiten/binnen/hoogte, siliconenblok B/D/H + siliconen dikte, patroonplaat B/D/dikte.

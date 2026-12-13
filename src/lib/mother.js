@@ -177,7 +177,8 @@ export function motherEstimate(dims, pull, volume, cnt, o = {}) {
   const [w1, d1] = a === 0 ? [dims[2], dims[1]] : a === 1 ? [dims[0], dims[2]] : [dims[0], dims[1]];
   const { W, D } = gridLayout(w1, d1, cnt, o.gap ?? sil);
   const px = W / 2 + sil, py = D / 2 + sil;
-  return { size: [2 * (px + wt + fl), 2 * (py + wt + fl), base + H + sil], silMl: Math.round(((2 * px) * (2 * py) * (H + sil) - cnt * volume) / 1000) };
+  const He = H + Math.max(0, o.extraH ?? 0);
+  return { size: [2 * (px + wt + fl), 2 * (py + wt + fl), base + He + sil], silMl: Math.round(((2 * px) * (2 * py) * (He + sil) - cnt * volume) / 1000) };
 }
 export function motherMold(shape, dir, opts = {}) {
   const sil = opts.sil ?? 10, base = opts.base ?? 2, wt = opts.wall ?? 2, fl = opts.flange ?? 25;
@@ -239,7 +240,9 @@ export function motherMold(shape, dir, opts = {}) {
   }
   const px = W / 2 + sil, py = D / 2 + sil;            // binnenmaat kader = siliconenblok
   const ox = px + wt + fl, oy = py + wt + fl;          // buitenmaat bodem en flenzen
-  const kh = base + H + sil;                           // bovenkant kader
+  // master incl. verhoging voor de patroonplaat: siliconen 'sil' boven het hoogste punt
+  const Hm = Math.max(H, m1.boundingBox.bounds[1][2] - base);
+  const kh = base + Hm + sil;                          // bovenkant kader
   const L = kh - base;
   const off = Array.from({ length: n }, (_, i) => wt + fl * (i + 1) / (n + 1)); // hartlijnen vanaf binnenkant wand
   // ribben/groeven-ring op z = base (4 staven per rib, hoeken overlappen)
@@ -264,12 +267,12 @@ export function motherMold(shape, dir, opts = {}) {
   for (const o of off) frame = frame.cut(diamond(gh, L + 2, [0, -py - o, base - 1], 2));  // groeven op de naad
   frame = frame.cut(ring(gh));                                                            // groeven onderaan
   const frameB = frame.clone().rotate(180, [0, 0, 0], [0, 0, 1]);
-  const silVol = (2 * px) * (2 * py) * (H + sil) - cnt * (opts.pieceVolume ?? 0);
-  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], H, base, ribH: rh, copies: cnt, pattern: pattern && { ...pattern, at, top: base + H + sil } };
+  const silVol = (2 * px) * (2 * py) * (Hm + sil) - cnt * (opts.pieceVolume ?? 0);
+  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], inner: [2 * px, 2 * py], H, Hm, sil, base, ribH: rh, copies: cnt, gips: [w1, d1, H], pattern: pattern && { ...pattern, at, top: base + Hm + sil } };
   if (opts.preview) {
     // siliconen mal: blok binnen het kader boven de bodem, min de master; omgedraaid (holte open naar boven)
-    const silicone = makeBox([-px, -py, base], [px, py, base + H + sil]).cut(m);
-    out.silicone = silicone.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H + sil]);
+    const silicone = makeBox([-px, -py, base], [px, py, kh]).cut(m);
+    out.silicone = silicone.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, kh]);
     // gipsdeel zoals het gegoten wordt: open gipsvlak boven
     out.gipsUp = gips1.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H]);
   }

@@ -90,7 +90,7 @@
   let masterRows = $state([]);
   let moldOuter = null;
   let masterCache = null; // {key, rows:[{uid, dir, mm}]}
-  const ROLES = [['gips', 'gipsdeel'], ['master', 'master (print)'], ['kader', 'kaderhelften'], ['siliconen', 'siliconen mal'], ['patroon', 'patroonplaat']];
+  const ROLES = [['gips', 'gipsdeel'], ['master', 'master (print)'], ['kader', 'kaderhelften'], ['siliconen', 'siliconen mal'], ['patroon', 'patroonplaat'], ['maat', 'maten']];
 
   function keyFor(i) {
     const b = G.bounds(solids[i]);
@@ -566,7 +566,7 @@
   function copiesOf(uid) { return Math.max(1, Math.round(mold.motherCopiesBy?.[uid] || 1)); }
   function setCopies(uid, v) { mold.motherCopiesBy = { ...(mold.motherCopiesBy || {}), [uid]: Math.max(1, Math.min(12, Math.round(Number(v) || 1))) }; }
   function estOf(p) {
-    const e = motherEstimate(p.dims, p.pull, p.volume, copiesOf(p.uid), { sil: mold.motherSil, wall: mold.motherWall, flange: mold.motherFlange, base: mold.motherBase });
+    const e = motherEstimate(p.dims, p.pull, p.volume, copiesOf(p.uid), { sil: mold.motherSil, wall: mold.motherWall, flange: mold.motherFlange, base: mold.motherBase, extraH: patFaces[p.uid] ? patFaces[p.uid].desc.z + (mold.patThick || 0) - p.dims[p.pull.a] : 0 });
     return { side: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s)?.label, size: e.size.map(Math.round), ml: e.silMl };
   }
   function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), JSON.stringify(Object.entries(patFaces).map(([u, f]) => [u, f.desc])), mold.patThick, mold.patMargin, mold.patClear, mold.patUnder].join('|'); }
@@ -601,6 +601,18 @@
         items.push({ uid: r.uid, role: 'kader', color: '#9a9a9a', opacity: 0.35, ...msh(r.mm.frame), pos: [x, -rowD, 0] });
         items.push({ uid: r.uid, role: 'kader', color: '#b4b4b4', opacity: 0.35, ...msh(r.mm.frameB), pos: [x, -rowD, 0] });
         items.push({ uid: r.uid, role: 'siliconen', color: '#ef9fb3', opacity: 0.9, ...msh(r.mm.silicone), pos: [x, -2 * rowD, 0] });
+        // maataanduidingen ter controle
+        {
+          const mm = r.mm, n1 = (v) => fmt(v), ts = Math.max(6, colW * 0.08), e = ts * 0.8;
+          const [gw, gd, gh] = mm.gips, [ow, od, kh] = mm.size, [iw, id] = mm.inner;
+          const dimX = (w, y, z, t) => ({ a: [-w / 2, y, z], b: [w / 2, y, z], text: t, tick: [0, 1, 0], size: ts });
+          const dimY = (d, x, z, t) => ({ a: [x, -d / 2, z], b: [x, d / 2, z], text: t, tick: [1, 0, 0], size: ts });
+          const dimZ = (x, y, z0, z1, t) => ({ a: [x, y, z0], b: [x, y, z1], text: t, tick: [1, 0, 0], size: ts });
+          items.push({ uid: r.uid, role: 'maat', pos: [x, 0, 0], dims: [dimX(gw, -gd / 2 - e, 0, n1(gw)), dimY(gd, gw / 2 + e, 0, n1(gd)), dimZ(gw / 2 + e, -gd / 2, 0, gh, n1(gh))] });
+          items.push({ uid: r.uid, role: 'maat', pos: [x, -rowD, 0], dims: [dimX(ow, -od / 2 - e, 0, n1(ow)), dimY(od, ow / 2 + e, 0, n1(od)), dimX(iw, -id / 2, kh + e, n1(iw)), dimZ(ow / 2 + e, -od / 2, 0, kh, n1(kh))] });
+          const sh = mm.Hm + mm.sil;
+          items.push({ uid: r.uid, role: 'maat', pos: [x, -2 * rowD, 0], dims: [dimX(iw, -id / 2 - e, 0, n1(iw)), dimY(id, iw / 2 + e, 0, n1(id)), dimZ(iw / 2 + e, -id / 2, 0, sh, n1(sh)), dimZ(-iw / 2 - e, -id / 2, 0, mm.sil, 'sil ' + n1(mm.sil))] });
+        }
         // patroonplaten in hun uitsparing in de (omgedraaide) siliconen mal
         const pt = r.mm.pattern;
         const pm = pt?.on ? plateMesh(pt) : null;
@@ -609,6 +621,11 @@
           // alle platen los eronder (elk patroon + blanco), reliëf naar boven
           const ps = allPlates(pt);
           lowY = Math.min(lowY, -3 * rowD + rowD * 0.3 - (ps.length - 1) * (pt.D + 2 * (pt.undercut || 0) + 6) - pt.D / 2);
+          { const ts = Math.max(5, colW * 0.06), y0 = -3 * rowD + rowD * 0.3, e = ts * 1.2;
+            items.push({ uid: r.uid, role: 'maat', pos: [x, y0, 0], dims: [
+              { a: [-pt.W / 2, pt.D / 2 + e, 0], b: [pt.W / 2, pt.D / 2 + e, 0], text: fmt(pt.W), tick: [0, 1, 0], size: ts },
+              { a: [pt.W / 2 + e, -pt.D / 2, 0], b: [pt.W / 2 + e, pt.D / 2, 0], text: fmt(pt.D), tick: [1, 0, 0], size: ts },
+              { a: [-pt.W / 2 - e, pt.D / 2, 0], b: [-pt.W / 2 - e, pt.D / 2, pt.thick], text: fmt(pt.thick), tick: [1, 0, 0], size: ts }] }); }
           ps.forEach((q, k) => items.push({ uid: r.uid, role: 'patroon', color: q.name === 'blanco' ? '#cfc6b4' : '#e0b04a', mesh: q.mesh, pos: [x, -3 * rowD + rowD * 0.3 - k * (pt.D + 2 * (pt.undercut || 0) + 6), 0] }));
           hasPlates = true;
         }

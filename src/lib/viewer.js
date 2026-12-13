@@ -151,6 +151,7 @@ export class Viewer {
         if (it.edges) g.add(new THREE.LineSegments(edgesToGeometry(it.edges), new THREE.LineBasicMaterial({ color: 0x3d3a33, transparent: true, opacity: op < 1 ? 0.3 : 0.55 })));
       }
       if (it.label) g.add(this._label(it.label, it.labelAt, it.labelW));
+      for (const d of it.dims || []) g.add(this._dim(d));
       g.position.set(...(it.pos || [0, 0, 0]));
       g.userData = it;
       this.motherGroup.add(g);
@@ -163,6 +164,24 @@ export class Viewer {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
     sp.scale.set(w, w * 96 / 1024, 1); sp.position.set(...(at || [0, 0, 0])); sp.center.set(0, 0.5);
     return sp;
+  }
+  // maatlijn van a naar b (lokaal), met eindstreepjes in richting 'tick' en tekst in het midden
+  _dim({ a, b, text, tick = [0, 0, 1], size = 4 }) {
+    const g = new THREE.Group();
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), T = new THREE.Vector3(...tick).normalize().multiplyScalar(size * 0.4);
+    const pts = [A, B, A.clone().sub(T), A.clone().add(T), B.clone().sub(T), B.clone().add(T)];
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const ln = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x1d5fbf, depthTest: false }));
+    ln.renderOrder = 20; g.add(ln);
+    const c = document.createElement('canvas'); c.width = 256; c.height = 80;
+    const x = c.getContext('2d'); x.font = '700 56px system-ui, sans-serif'; x.textAlign = 'center';
+    const tw = Math.min(250, x.measureText(text).width + 20);
+    x.fillStyle = 'rgba(255,255,255,0.85)'; x.fillRect(128 - tw / 2, 6, tw, 68);
+    x.fillStyle = '#1d5fbf'; x.fillText(text, 128, 60);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
+    sp.renderOrder = 21; sp.scale.set(size * 3.2, size, 1); sp.position.copy(A.clone().add(B).multiplyScalar(0.5));
+    g.add(sp);
+    return g;
   }
   showMother(v) { if (this.motherGroup) this.motherGroup.visible = v; }
   // per onderdeel (uid) en per rol (gips/master/kader/siliconen) tonen of verbergen
