@@ -13,7 +13,7 @@ await page.setInputFiles('input[accept=".json"]', '/tmp/cf.json'); await page.wa
 await page.click('.steps button >> nth=1'); await page.click('.topact button.primary');
 await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTimeout(800);
 const rows = await page.$$eval('tbody tr', trs => trs.map(t => [...t.children].map(c=>c.textContent.trim()).join(' ') + ' | ' + (t.querySelector('.cast')?.title || '')));
-const [dl] = await Promise.all([page.waitForEvent('download'), page.click('text=Alle blokken op printplaat')]); await dl.saveAs('/tmp/plates.zip'); await page.waitForTimeout(500); console.log('MSG', await page.$eval('.platerow + p', e=>e.textContent).catch(()=>'-'));
+const [dl] = await Promise.all([page.waitForEvent("download"), page.click("text=Alle blokken op printplaat")]); console.log("FILE", dl.suggestedFilename()); await dl.saveAs("/tmp/plate.stl"); await page.waitForTimeout(500); console.log('MSG', await page.$eval('.platerow + p', e=>e.textContent).catch(()=>'-'));
 console.log(rows.join('\n'));
 console.log(await page.$eval('section .muted', e=>e.textContent).catch(()=>''));
 console.log(logs.join('\n'));

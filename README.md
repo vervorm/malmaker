@@ -184,3 +184,6 @@ Snede gevuld via stencil: binnenvlakken (tand/groef) schijnen niet meer door de 
 Stap 2: **Alle blokken op printplaat (STL)**. Elk exemplaar van elk blok, rechtop zoals in de mal, verdeeld over printplaten
 van "Plaat (mm)" (standaard 420 × 420), 5 mm tussenruimte. Zip met één STL per plaat + printplaten.txt (welke blokken waar).
 De extra 4M-vloer zit er niet in (enkel de samengestelde mal).
+
+## v2.0.5
+Printplaat downloadt rechtstreeks als STL (geen zip); bij meerdere platen één STL per plaat.

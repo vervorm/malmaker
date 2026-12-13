@@ -89,8 +89,7 @@ export function layoutPlates(pieces, bed = 420, gap = 5, margin = 5) {
 }
 export async function exportPlates({ pieces, name, bed = 420 }) {
   const { plates, tooBig } = layoutPlates(pieces, bed);
-  const files = {};
-  const lines = [`printplaat ${bed} x ${bed} mm, ${plates.length} plaat/platen`];
+  const outs = [];
   plates.forEach((pl, k) => {
     const chunks = [];
     let n = 0;
@@ -108,12 +107,11 @@ export async function exportPlates({ pieces, name, bed = 420 }) {
     new DataView(out.buffer).setUint32(80, tri, true);
     let o = 84;
     for (const c of chunks) { out.set(c.subarray(84), o); o += c.length - 84; }
-    files[`printplaat-${k + 1}.stl`] = out;
-    lines.push(`plaat ${k + 1}: ${n} blokken: ${pl.items.map((it) => it.p.uid).join(', ')}`);
+    outs.push(out);
   });
-  if (tooBig.length) lines.push(`te groot voor de plaat: ${tooBig.join(', ')}`);
-  files['printplaten.txt'] = new TextEncoder().encode(lines.join('\n'));
-  const zip = zipSync(files, { level: 6 });
-  download(new Blob([zip], { type: 'application/zip' }), `${name}-printplaten.zip`);
+  // enkel de printplaat zelf (STL), geen zip (Steven 13 dec); meer platen = meer STL's
+  for (let k = 0; k < outs.length; k++) {
+    await download(new Blob([outs[k]], { type: 'model/stl' }), outs.length === 1 ? `${name}-printplaat.stl` : `${name}-printplaat-${k + 1}.stl`);
+  }
   return { plates: plates.length, tooBig };
 }
