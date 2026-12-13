@@ -163,11 +163,3 @@ Het laatste vormbestand wordt in de browser bewaard (IndexedDB). Bij herladen le
 
 ## In de Claude app
 De gewone build (`npm run build`, map `dist/`) staat ook als artifact in de Claude app. Downloads lopen daar via de downloads-capability van het artifact (bevestiging per bestand); buiten Claude gewoon via de browser.
-
-## Draaglip vloer (v1.6.0)
-Een vloerdeel komt naar onder uit zijn siliconen mal, dus het kan zelf niets hebben dat het tegen vallen houdt (altijd een ondersnijding). Daarom dragen de onderwanden en -hoeken de vloer:
-- elke wand/hoek naast een vloerdeel krijgt onderaan een lip ('Dikte lip', standaard 6 mm) die 'Onder vloer' (10 mm) onder de vloerrand doorloopt;
-- de vloer wordt over zijn hele oppervlak 'Dikte lip' dunner (vlakke onderkant) en rust op de lippen; buitenmaten blijven gelijk;
-- tand/groef wand-vloer begint boven de lip: de groef in de wand heeft een bodem;
-- waar twee lippen elkaar kruisen (vloerhoek) gaat het vakje naar de wand voor wie het tegen de klok ligt, zodat alle wanden hetzelfde blok blijven;
-- een vloerdeel dat geen wand raakt wordt niet gedragen: de app meldt het.
