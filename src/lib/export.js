@@ -59,31 +59,38 @@ export async function download(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-// Alle blokken van de mal (elk exemplaar), rechtop zoals in de mal, verdeeld over printplaten van bed × bed mm.
-// Eenvoudige rijen-verdeling (grootste eerst), elk blok mag 90° draaien. Eén STL per plaat.
-export function layoutPlates(pieces, bed = 420, gap = 5, margin = 5) {
+// Alle blokken van de mal (elk exemplaar), rechtop en NIET gedraaid (zoals in de mal), verdeeld over printplaten van bed × bed mm.
+// Rijen (grootste eerst), rijbreedte zodat het geheel ongeveer vierkant is; het geheel ligt in het midden van de plaat.
+export function layoutPlates(pieces, bed = 420, gap = 10, margin = 5) {
   const items = pieces.map((p) => {
     const b = bounds(p.shape);
-    return { p, b, w: b.max[0] - b.min[0], d: b.max[1] - b.min[1], h: b.max[2] - b.min[2] };
-  }).sort((u, v) => Math.max(v.w, v.d) - Math.max(u.w, u.d));
-  const plates = [], tooBig = [];
-  const room = bed - 2 * margin;
-  const newPlate = () => { const pl = { rows: [], items: [] }; plates.push(pl); return pl; };
-  for (const it of items) {
-    // lange kant langs X: minder rijdiepte
-    it.rot = it.d > it.w;
-    const w = it.rot ? it.d : it.w, d = it.rot ? it.w : it.d;
-    if (w > room || d > room) { tooBig.push(it.p.uid); continue; }
-    let placed = false;
-    for (const pl of plates) {
-      for (const r of pl.rows) {
-        if (d <= r.d + 0.01 && r.x + w <= room + 0.01) { it.at = [margin + r.x, margin + r.y]; r.x += w + gap; pl.items.push(it); placed = true; break; }
+    return { p, b, w: b.max[0] - b.min[0], d: b.max[1] - b.min[1] };
+  }).sort((u, v) => v.d - u.d || v.w - u.w);
+  const room = bed - 2 * margin, tooBig = [], plates = [];
+  const fit = items.filter((it) => { if (it.w > room || it.d > room) { tooBig.push(it.p.uid); return false; } return true; });
+  let rest = fit;
+  while (rest.length) {
+    // rijbreedte: ongeveer vierkant, maar nooit breder dan de plaat
+    const area = rest.reduce((t, it) => t + (it.w + gap) * (it.d + gap), 0);
+    const rowW = Math.min(room, Math.max(...rest.map((it) => it.w), Math.sqrt(area) * 1.05));
+    const rows = [], left = [];
+    let y = 0;
+    for (const it of rest) {
+      let r = rows.find((q) => q.x + it.w <= rowW + 0.01);
+      if (!r) {
+        if (y + it.d > room + 0.01) { left.push(it); continue; }
+        r = { y, d: it.d, x: 0, items: [] }; rows.push(r); y += it.d + gap;
       }
-      if (placed) break;
-      const used = pl.rows.reduce((t, r) => Math.max(t, r.y + r.d + gap), 0);
-      if (used + d <= room + 0.01) { const r = { y: used, d, x: w + gap }; pl.rows.push(r); it.at = [margin, margin + used]; pl.items.push(it); placed = true; break; }
+      it.at = [r.x, r.y]; r.x += it.w + gap; r.items.push(it);
     }
-    if (!placed) { const pl = newPlate(); pl.rows.push({ y: 0, d, x: w + gap }); it.at = [margin, margin]; pl.items.push(it); }
+    const placed = rows.flatMap((r) => r.items);
+    if (!placed.length) { tooBig.push(...left.map((it) => it.p.uid)); break; }
+    // in het midden van de plaat; elke rij apart gecentreerd
+    const W = Math.max(...rows.map((r) => r.x - gap)), H = y - gap;
+    const ox = (bed - W) / 2, oy = (bed - H) / 2;
+    for (const r of rows) { const dx = (W - (r.x - gap)) / 2; for (const it of r.items) it.at = [ox + dx + it.at[0], oy + it.at[1]]; }
+    plates.push({ items: placed });
+    rest = left;
   }
   return { plates, tooBig };
 }
@@ -95,7 +102,6 @@ export async function exportPlates({ pieces, name, bed = 420 }) {
     let n = 0;
     for (const it of pl.items) {
       let sh = it.p.shape.clone();
-      if (it.rot) sh = sh.rotate(90, [0, 0, 0], [0, 0, 1]);
       const b = bounds(sh);
       const m = sh.mesh({ tolerance: 0.05, angularTolerance: 0.2 });
       chunks.push(meshSTL(m, [it.at[0] - b.min[0], it.at[1] - b.min[1], -b.min[2]]));

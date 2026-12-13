@@ -1,6 +1,6 @@
 {
   "name": "malmaker",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "Modulaire gipsmallen uit een STEP-vorm",
   "scripts": {
     "test": "node scripts/test-core.mjs voorbeelden/kubus-110x110x70-R5.step [1,0,1] closed",
