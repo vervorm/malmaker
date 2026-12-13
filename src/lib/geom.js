@@ -394,6 +394,8 @@ export function buildMold(vorm, opts) {
 
   // locks
   const lockLog = [...lockLog0];
+  // draaglip (Steven 13 dec): onderwanden/hoeken dragen de vloer met een lip onder de vloerrand
+  if (opts.lip && (opts.lipT || 0) > 0) addLips(pieces, X, Y, Z, opts, lockLog);
   const keyOpts = { ...opts, outer: { min: omin, max: omax } };
   // tussen dekselcellen van dezelfde strook geen tand (die worden samengevoegd)
   if (opts.tongue) addSplines(pieces, X, Y, Z, M, { ...opts, outer: { min: omin, max: omax }, lidSkip: closed ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
@@ -452,6 +454,48 @@ export function buildMold(vorm, opts) {
   lap('uniek');
   for (const p of all) if (p.fixedCount) p.count = p.fixedCount;
   return { pieces: all, grid: { X, Y, Z }, outer: { min: omin, max: omax }, pour, pourInfo, ms: Date.now() - t0, times: T, lockLog };
+}
+
+// ---------- draaglip ----------
+// De vloer komt naar onder uit zijn siliconen mal: hij kan zelf niets hebben dat hem tegen vallen houdt
+// (dat is altijd een ondersnijding). Daarom krijgt de wand/hoek ernaast onderaan een lip die 'lipW' onder
+// de vloerrand doorloopt; de vloer verliest daar 'lipT' en rust op de lip. Vlakke onderkant blijft.
+function addLips(pieces, X, Y, Z, opts, log) {
+  const t = opts.lipT, z0 = Z[0], z1 = z0 + t;
+  const cell = (k, i, j) => pieces.filter((q) => q.layer === k && q.i === i && q.j === j && (q.plan === 'wand' || q.plan === 'hoek'));
+  let n = 0;
+  for (const P of pieces) {
+    if (P.layer !== 0 || P.plan !== 'vloer') continue;
+    const [a, b] = P.cell;
+    P.lipSides = [];
+    const sides = [[0, -1, P.i - 1, P.j], [0, 1, P.i + 1, P.j], [1, -1, P.i, P.j - 1], [1, 1, P.i, P.j + 1]];
+    const nb = sides.map(([, , i, j]) => cell(0, i, j)[0]);
+    sides.forEach(([ax, sg], k) => {
+      const N = nb[k];
+      if (!N) return;
+      const oa = 1 - ax;
+      const W = Math.min(opts.lipW || 10, (b[ax] - a[ax]) / 2 - 1);
+      if (W < 2) return;
+      // hoekvakje waar twee lippen elkaar kruisen: naar de wand voor wie het 'links' ligt (tegen de klok,
+      // zoals de M/F-regel), zodat alle wanden van een ring hetzelfde blok blijven
+      const ts = ax === 0 ? sg : -sg;
+      const lo = [0, 0, z0 - 1], hi = [0, 0, z1];
+      lo[ax] = sg < 0 ? a[ax] : b[ax] - W; hi[ax] = sg < 0 ? a[ax] + W : b[ax];
+      lo[oa] = a[oa] + (ts < 0 ? W : 0); hi[oa] = b[oa] - (ts > 0 ? W : 0);
+      try {
+        const part = P.shape.clone().intersect(makeBox(lo, hi));
+        if (safeVol(part) < 1) return;
+        N.shape = N.shape.fuse(part);
+        try { N.shape = N.shape.simplify(); } catch {}
+        P.lipSides.push({ axis: ax, pos: sg < 0 ? a[ax] : b[ax] });
+        n++;
+      } catch (e) { log.push(`draaglip mislukt (${e.message || e})`); }
+    });
+    // de hele vloer komt 'lipT' hoger: vlakke onderkant (één open gipsvlak)
+    if (P.lipSides.length) P.shape = P.shape.cut(makeBox([a[0] - 1, a[1] - 1, z0 - 1], [b[0] + 1, b[1] + 1, z1]));
+    if (!P.lipSides.length) log.push(`let op: vloerdeel ${P.i},${P.j} raakt geen wand en wordt niet gedragen`);
+  }
+  if (n) log.push(`draaglip: ${n} lippen van ${t} mm onder de vloerrand`);
 }
 
 // ---------- losrichting ----------
@@ -557,15 +601,19 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
           // over de volle celdiepte in de losrichting: de groef heeft nergens een bodem
           // tand en groef open aan het open gipsvlak (buitenkant), met ronde kop op 'tgDist' van de holte
           const thick = p === 2 ? (ps < 0 ? floor : lid) : wall;
-          const L = Math.max(w / 2 + 2, thick - tgDist);
-          const o0 = [...q]; o0[p] = ps > 0 ? outer.max[p] : outer.min[p];
+          // vloer op een draaglip: tand/groef beginnen pas boven de lip (vlakke vloeronderkant, groef met bodem)
+          const onLip = p === 2 && ps < 0 && [A, B].some((P) => P.lipSides?.length);
+          const sLip = onLip ? opts.lipT : 0, u0 = onLip ? 0 : -2;
+          if (onLip && thick - tgDist - sLip < w / 2 + 2) log.push(`${tag}: tand komt dichter dan ${tgDist} mm bij de holte (vloer te dun boven de draaglip)`);
+          const L = Math.max(w / 2 + 2, thick - tgDist - sLip);
+          const o0 = [...q]; o0[p] = (ps > 0 ? outer.max[p] : outer.min[p]) - ps * sLip;
           const uDir = [0, 0, 0]; uDir[p] = -ps;              // van de buitenkant naar binnen
           const nDir = [0, 0, 0]; nDir[axis] = sign;          // naar de buur met de groef
           const e = 0.5 * Math.tan(tgDraft * Math.PI / 180);   // overlap 0,5 mm onder het naadvlak: breedte/lengte compenseren
-          const tongue = rib(o0.map((v, i) => v - nDir[i] * 0.5), uDir, nDir, -2, L + e, w + 2 * e, h + 0.5, tgDraft).intersect(M.clone())
+          const tongue = rib(o0.map((v, i) => v - nDir[i] * 0.5), uDir, nDir, u0, L + e, w + 2 * e, h + 0.5, tgDraft).intersect(M.clone())
             .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
           plap('tong');
-          const groove = rib(o0.map((v, i) => v - nDir[i] * 0.01), uDir, nDir, -2, L + clearance, w + 2 * clearance, h + clearance + 0.01, tgDraft);
+          const groove = rib(o0.map((v, i) => v - nDir[i] * 0.01), uDir, nDir, u0, L + clearance, w + 2 * clearance, h + clearance + 0.01, tgDraft);
           // kruisende tanden in dezelfde buurcel: de latere tand wijkt voor de groef van de eerdere
           plap('groove');
           let tg = tongue;

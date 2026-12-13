@@ -38,7 +38,7 @@
   const MOLD_DEFAULTS = {
     wall: 35, floor: 30, closed: false, lid: 25, rim: 10, pourD: 30, clearance: 0.3,
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
-    tongue: true, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
+    tongue: true, lip: true, lipT: 6, lipW: 10, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
     motherExport: true, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopiesBy: {},
@@ -880,6 +880,19 @@
               <label>Hoek tandflank (°)<input type="number" min="0" max="45" step="0.5" bind:value={mold.tgDraft} /></label>
               <label title="De tand stopt op deze afstand van de vorm en komt nooit in de holte">Afstand tot holte (mm)<input type="number" min="3" step="0.5" bind:value={mold.tgDist} /></label>
               <label title="Speling tussen tand en groef">Speling (mm)<input type="number" step="0.05" bind:value={mold.clearance} /></label>
+            </div>
+          {/if}
+          <div class="cardhead">
+            <h4>Draaglip vloer</h4>
+            <div class="toggle small">
+              <button class:on={mold.lip} onclick={() => (mold.lip = true)}>Aan</button>
+              <button class:on={!mold.lip} onclick={() => (mold.lip = false)}>Uit</button>
+            </div>
+          </div>
+          {#if mold.lip}
+            <div class="grid2">
+              <label>Dikte lip (mm)<input type="number" min="2" step="0.5" bind:value={mold.lipT} /></label>
+              <label>Onder vloer (mm)<input type="number" min="3" step="0.5" bind:value={mold.lipW} /></label>
             </div>
           {/if}
         </div>
