@@ -38,7 +38,7 @@
   const MOLD_DEFAULTS = {
     wall: 35, floor: 30, closed: false, lid: 25, rim: 10, pourD: 30, clearance: 0.3,
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
-    tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, fgFull: false, fgRound: 1, tgRound: 1, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
+    tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, fgFull: false, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
     motherExport: true, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopiesBy: {},
@@ -881,7 +881,6 @@
               <label>Hoogte tand (mm)<input type="number" step="0.5" bind:value={mold.tgHeight} /></label>
               <label>Hoek tandflank (°)<input type="number" min="0" max="45" step="0.5" bind:value={mold.tgDraft} /></label>
               <label title="De tand stopt op deze afstand van de vorm en komt nooit in de holte">Afstand tot holte (mm)<input type="number" min="3" step="0.5" bind:value={mold.tgDist} /></label>
-              <label>Afronding (mm)<input type="number" min="0" step="0.25" bind:value={mold.tgRound} /></label>
               <label title="Speling tussen tand en groef">Speling (mm)<input type="number" step="0.05" bind:value={mold.clearance} /></label>
             </div>
             <div class="cardhead">
@@ -895,7 +894,6 @@
               <label>Breedte tand (mm)<input type="number" min="5" step="0.5" bind:value={mold.fgWidth} /></label>
               <label>Hoogte tand (mm)<input type="number" min="1" step="0.5" bind:value={mold.fgHeight} /></label>
               <label>Hoek tandflank (°)<input type="number" min="0" max="45" step="0.5" bind:value={mold.fgDraft} /></label>
-              <label>Afronding (mm)<input type="number" min="0" step="0.25" bind:value={mold.fgRound} /></label>
             </div>
           {/if}
         </div>

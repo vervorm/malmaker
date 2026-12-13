@@ -15,7 +15,7 @@ await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTime
 const rows = await page.$$eval('tbody tr', trs => trs.map(t => [...t.children].map(c=>c.textContent.trim()).join(' ') + ' | ' + (t.querySelector('.cast')?.title || '')));
 await page.fill('input[type=range]', '30'); await page.dispatchEvent('input[type=range]', 'input'); await page.waitForTimeout(800); await page.screenshot({ path: '/tmp/cf.png' });
 console.log(rows.join('\n'));
-await page.click('.sec button:has-text("X")'); await page.waitForTimeout(600);
+await page.fill('.slider input[type=range]', '0'); await page.click('.sec button:has-text("X")'); await page.waitForTimeout(600);
 await page.screenshot({ path: '/tmp/md/sec-x.png' });
 await page.fill('.sec input[type=range]', '30'); await page.click('.sec button:has-text("Z")'); await page.waitForTimeout(600);
 await page.screenshot({ path: '/tmp/md/sec-z.png' });

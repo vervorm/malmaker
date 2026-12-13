@@ -576,13 +576,11 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
             if (full) {
               // recht profiel over de volle naad (open aan beide einden)
               tongue = spline(mid, axis, 2, t, sign, lo[t], hi[t], wH + 2 * e, wTop(wH + 2 * e, fh + 0.5), fh, 0.5);
-              const b0 = mid.map((v, i) => v - nDir[i] * 0.5), uT = [0, 0, 0]; uT[t] = 1;
-              tongue = roundTongue(tongue, b0, uT, nDir, Math.min(opts.fgRound || 0, fh * 0.8, wTop(wH, fh) / 2 - 0.2), uT, log);
               groove = spline(mid, axis, 2, t, sign, lo[t], hi[t], wH + 2 * clearance, wTop(wH + 2 * clearance, fh + clearance), fh + clearance, 0.01);
             } else {
               const uP = [0, 0, 0]; uP[t] = 1;
               const b0 = mid.map((v, i) => v - nDir[i] * 0.5);
-              tongue = roundTongue(rib2(b0, uP, nDir, half + e, wH + 2 * e, fh + 0.5, fd), b0, uP, nDir, Math.min(opts.fgRound || 0, fh * 0.8, wTop(wH, fh) / 2 - 0.2), null, log);
+              tongue = rib2(b0, uP, nDir, half + e, wH + 2 * e, fh + 0.5, fd);
               groove = rib2(mid.map((v, i) => v - nDir[i] * 0.01), uP, nDir, half + clearance, wH + 2 * clearance, fh + clearance + 0.01, fd);
             }
             tongue = tongue.intersect(M.clone())
@@ -600,8 +598,7 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
           const nDir = [0, 0, 0]; nDir[axis] = sign;          // naar de buur met de groef
           const e = 0.5 * Math.tan(tgDraft * Math.PI / 180);   // overlap 0,5 mm onder het naadvlak: breedte/lengte compenseren
           const b0 = o0.map((v, i) => v - nDir[i] * 0.5);
-          const rr = Math.min(opts.tgRound || 0, h * 0.8, wt / 2 - 0.2);
-          const tongue = roundTongue(rib(b0, uDir, nDir, -2, L + e, w + 2 * e, h + 0.5, tgDraft), b0, uDir, nDir, rr, null, log).intersect(M.clone())
+          const tongue = rib(b0, uDir, nDir, -2, L + e, w + 2 * e, h + 0.5, tgDraft).intersect(M.clone())
             .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
           plap('tong');
           const groove = rib(o0.map((v, i) => v - nDir[i] * 0.01), uDir, nDir, -2, L + clearance, w + 2 * clearance, h + clearance + 0.01, tgDraft);
@@ -764,14 +761,6 @@ function rib2(origin, uDir, nDir, L, w, h, draftDeg) {
   const pl0 = new Plane(origin, uDir, nDir);
   const pl1 = new Plane(origin.map((v, i) => v + nDir[i] * h), uDir, nDir);
   return obround2(L, w).sketchOnPlane(pl0).loftWith(obround2(L - (w - wTop) / 2, wTop).sketchOnPlane(pl1));
-}
-// afronding van de tand (Steven 13 dec): alle randen behalve die in het grondvlak (zit in het eigen deel)
-function roundTongue(sh, base, uDir, nDir, r, along = null, log = null) {
-  if (!(r > 0)) return sh;
-  try {
-    const pl = new Plane(base, uDir, nDir);
-    return sh.fillet(r, (e) => (along ? e.inDirection(along) : e).not((f) => f.inPlane(pl)));
-  } catch (err) { log?.push(`afronding ${r} mm lukt niet op een tand (te groot?)`); return sh; }
 }
 function rib(origin, uDir, nDir, u0, L, w, h, draftDeg) {
   const wTop = Math.max(1, w - 2 * h * Math.tan(draftDeg * Math.PI / 180));

@@ -120,7 +120,13 @@ export class Viewer {
     for (const g of [this.pieceGroup, this.motherGroup].filter(Boolean)) g.traverse((o) => {
       if (!o.isMesh || o.userData.cap || o.material.transparent) return;
       const c = o.material.color ? o.material.color.clone().multiplyScalar(0.62) : new THREE.Color(0x555555);
-      const cap = new THREE.Mesh(o.geometry, new THREE.MeshBasicMaterial({ color: c, side: THREE.BackSide, clippingPlanes: [plane] }));
+      const mat = new THREE.MeshBasicMaterial({ color: c, side: THREE.BackSide, clippingPlanes: [plane] });
+      // arcering: schuine lijnen in schermruimte
+      mat.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>',
+          '#include <dithering_fragment>\n  if (mod(gl_FragCoord.x + gl_FragCoord.y, 12.0) < 2.5) gl_FragColor.rgb *= 0.35;');
+      };
+      const cap = new THREE.Mesh(o.geometry, mat);
       cap.userData.cap = true; cap.raycast = () => {};
       o.add(cap); this._caps.push(cap);
     });
