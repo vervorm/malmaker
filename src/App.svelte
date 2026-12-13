@@ -68,6 +68,38 @@
   let showVorm = $state(true);
   let showMold = $state(true);
   let secAxis = $state(null), secT = $state(50), secFlip = $state(false);
+  let isoView = $state(false);
+  let showDims = $state(true);
+  let vormBB = $state(null);
+  // maatlijnen: stap 1 de vorm, stap 2 de mal (buitenmaat + kettingmaten per naad)
+  function dimList() {
+    const out = [], f = (v) => fmt(v);
+    const chain = (vals, axis, at, tick, ts) => {
+      for (let i = 0; i < vals.length - 1; i++) {
+        const a = [...at], b = [...at]; a[axis] = vals[i]; b[axis] = vals[i + 1];
+        if (vals[i + 1] - vals[i] > 0.5) out.push({ a, b, text: f(vals[i + 1] - vals[i]), tick, size: ts });
+      }
+    };
+    if (step !== 1 && moldOuter && moldInfo?.grid && view !== 'master') {
+      const { min, max } = moldOuter, { X, Y, Z } = moldInfo.grid;
+      const S = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]), ts = Math.max(4, S * 0.035), e = ts * 1.4;
+      chain(X, 0, [0, min[1] - e, min[2]], [0, 1, 0], ts);
+      chain([min[0], max[0]], 0, [0, min[1] - 2.4 * e, min[2]], [0, 1, 0], ts);
+      chain(Y, 1, [max[0] + e, 0, min[2]], [1, 0, 0], ts);
+      chain([min[1], max[1]], 1, [max[0] + 2.4 * e, 0, min[2]], [1, 0, 0], ts);
+      chain(Z, 2, [min[0] - e, min[1], 0], [1, 0, 0], ts);
+      chain([min[2], max[2]], 2, [min[0] - 2.4 * e, min[1], 0], [1, 0, 0], ts);
+    } else if (step === 1 && vormBB) {
+      const { min, max } = vormBB;
+      const S = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]), ts = Math.max(4, S * 0.035), e = ts * 1.4;
+      chain([min[0], max[0]], 0, [0, min[1] - e, min[2]], [0, 1, 0], ts);
+      chain([min[1], max[1]], 1, [max[0] + e, 0, min[2]], [1, 0, 0], ts);
+      chain([min[2], max[2]], 2, [min[0] - e, min[1], 0], [1, 0, 0], ts);
+    }
+    return out;
+  }
+  $effect(() => { const on = showDims, st = step, mo = moldOuter, mi = moldInfo, vb = vormBB, vw = view; untrack(() => viewer?.setDims(on ? dimList() : [])); });
+  $effect(() => { const v = isoView; untrack(() => viewer?.setIso(v)); });
   $effect(() => { const a = secAxis, t = secT, f = secFlip; untrack(() => viewer?.setSection(a, t / 100, f)); });
   let selected = $state('');
   let showZones = $state(true);
@@ -418,6 +450,7 @@
       gapWarn = {};
       for (const c of cuts) if (c.kind === 'dup') { const d = G.sectionDiff(base, c.axis, c.a, c.b); if (d > 0.01) gapWarn[`${c.axis}:${c.a}`] = Math.round(d * 100); }
       const bb = G.bounds(variant);
+      vormBB = { min: [...bb.min], max: [...bb.max] };
       const m = variant.mesh({ tolerance: 0.1, angularTolerance: 0.2 });
       const e = variant.meshEdges({ tolerance: 0.1, angularTolerance: 0.2 });
       viewer.setVorm(m, e, { opacity: moldPieces.length && showMold ? 0.35 : 1 });
@@ -1023,6 +1056,10 @@
         <label><input type="checkbox" bind:checked={showMold} /> maldelen</label>
         <label class="slider">uiteen <input type="range" min="0" max="80" bind:value={explode} /></label>
       {/if}
+      {#if view !== 'master'}<label><input type="checkbox" bind:checked={showDims} /> maten</label>{/if}
+      <span class="sec">
+        <button class:on={!isoView} onclick={() => (isoView = false)}>perspectief</button><button class:on={isoView} onclick={() => (isoView = true)}>iso</button>
+      </span>
       {#if moldInfo || step === 1}
         <span class="sec">sectie
           {#each [[null, '–'], [0, 'X'], [1, 'Y'], [2, 'Z']] as [a, nm]}<button class:on={secAxis === a} onclick={() => (secAxis = a)}>{nm}</button>{/each}

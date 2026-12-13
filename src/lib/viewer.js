@@ -60,7 +60,37 @@ export class Viewer {
   resize() {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     if (!w || !h) return;
-    this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    if (this.camera.isOrthographicCamera) this._orthoFrustum(); else { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  }
+  _orthoFrustum(height) {
+    const c = this.camera, w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
+    const H = height ?? (c.top - c.bottom);
+    c.top = H / 2; c.bottom = -H / 2; c.left = -H * w / h / 2; c.right = H * w / h / 2;
+    c.updateProjectionMatrix();
+  }
+  // isometrisch (orthografisch, kijkrichting (1,-1,1)) of gewoon perspectief
+  setIso(on) {
+    const old = this.camera, tgt = this.controls.target.clone();
+    const dist = old.position.distanceTo(tgt) / (old.isOrthographicCamera ? 1 : 1);
+    let cam;
+    if (on) {
+      const H = old.isOrthographicCamera ? (old.top - old.bottom) / old.zoom : 2 * dist * Math.tan((old.fov * Math.PI) / 360);
+      cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -20000, 20000);
+      this.camera = cam; this._orthoFrustum(H);
+      cam.position.copy(tgt.clone().add(new THREE.Vector3(1, -1, 1).normalize().multiplyScalar(Math.max(dist, 200))));
+    } else {
+      if (!old.isOrthographicCamera) return;
+      cam = new THREE.PerspectiveCamera(40, (this.el.clientWidth || 1) / (this.el.clientHeight || 1), 1, 20000);
+      const H = (old.top - old.bottom) / old.zoom;
+      const d = H / 2 / Math.tan((40 * Math.PI) / 360);
+      cam.position.copy(tgt.clone().add(new THREE.Vector3(1.1, -1.6, 1.1).normalize().multiplyScalar(d)));
+      this.camera = cam;
+    }
+    cam.up.set(0, 0, 1);
+    this.controls.object = cam;
+    cam.lookAt(tgt);
+    this.controls.update();
   }
   _clear(group) {
     for (const c of [...group.children]) { group.remove(c); c.traverse((o) => { o.geometry?.dispose(); }); }
@@ -95,6 +125,12 @@ export class Viewer {
     if (this.sec) this._applySection();
   }
   showPieces(v) { this.pieceGroup.visible = v; }
+  // maatlijnen in wereldcoördinaten (stap 1/2)
+  setDims(list) {
+    if (!this.dimGroup) { this.dimGroup = new THREE.Group(); this.scene.add(this.dimGroup); }
+    for (const c of [...this.dimGroup.children]) { this.dimGroup.remove(c); c.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }); }
+    for (const d of list || []) this.dimGroup.add(this._dim(d));
+  }
   // ---- doorsnede: axis 0/1/2 of null, t 0..1 over de zichtbare inhoud, flip = andere helft tonen ----
   setSection(axis, t = 0.5, flip = false) {
     this.sec = axis == null ? null : { axis, t, flip };
@@ -276,7 +312,10 @@ export class Viewer {
     const c = new THREE.Vector3((bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2);
     const size = Math.max(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
     this.controls.target.copy(c);
-    this.camera.position.copy(c.clone().add(new THREE.Vector3(1.1, -1.6, 1.1).multiplyScalar(size * k)));
+    if (this.camera.isOrthographicCamera) {
+      this.camera.position.copy(c.clone().add(new THREE.Vector3(1, -1, 1).normalize().multiplyScalar(size * 3)));
+      this.camera.zoom = 1; this._orthoFrustum(size * k * 1.6);
+    } else this.camera.position.copy(c.clone().add(new THREE.Vector3(1.1, -1.6, 1.1).multiplyScalar(size * k)));
     this.grid.position.set(c.x, c.y, bb.min[2] - 0.01);
   }
   // ---- snappunten ----
