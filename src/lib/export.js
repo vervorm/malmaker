@@ -39,7 +39,20 @@ export async function exportZip({ pieces, variant, name, params, mother = null }
   download(new Blob([zip], { type: 'application/zip' }), `${name}-maldelen.zip`);
 }
 
-export function download(blob, filename) {
+// in een Claude-artifact mag de pagina zelf niet downloaden: dan via de downloads-capability
+let dlNs;
+async function claudeDownloads() {
+  if (dlNs !== undefined) return dlNs;
+  dlNs = null;
+  try { if (window.claude?.use && window.parent !== window) dlNs = await Promise.race([window.claude.use('downloads'), new Promise((r) => setTimeout(() => r(null), 4000))]); } catch { dlNs = null; }
+  return dlNs;
+}
+export async function download(blob, filename) {
+  const ns = await claudeDownloads();
+  if (ns) {
+    try { await ns.save({ filename, data: blob }); } catch (e) { if (e?.code !== 'declined') console.warn('download', e?.code, e?.message); }
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
