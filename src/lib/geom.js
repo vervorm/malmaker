@@ -2,7 +2,7 @@
 // Draait zowel in de browser als in Node (tests). Vereist dat setOC() al gebeurd is.
 import {
   makeBox, makeCylinder, makeSphere, measureVolume, measureArea, makeCompound,
-  measureDistanceBetween, basicFaceExtrusion, draw, Vector, getOC, cast, makeFace, Plane, revolution,
+  measureDistanceBetween, basicFaceExtrusion, draw, Vector, getOC, cast, makeFace, Plane,
 } from 'replicad';
 import { castAnalysis } from './mother.js';
 
@@ -205,79 +205,6 @@ export function duplicate(shape, axis, a, b, n) {
   return res;
 }
 
-// ---------- L-hoek (Steven 13 dec) ----------
-// Het stuk voorbij vlak b slaat 90° af naar +/- de andere horizontale as. De hoek is een verstek of een volle
-// afronding (doorsnede in b rondgedraaid rond de binnenrand). Arm 2 = n keer het stuk [a, b] + het eindstuk.
-// Geeft {shape, arms: [bb arm 1, bb hoek+arm 2], info}.
-export function corner(shape, axis, a, b, { turn = 1, type = 'rond', n = 0 } = {}) {
-  if (axis === 2) throw new Error('een L-hoek kan enkel in X of Y');
-  const t = 1 - axis, st = turn >= 0 ? 1 : -1;
-  const bb = bounds(shape);
-  const total = safeVol(shape);
-  const lo = shape.clone().intersect(boxAlong(axis, bb.min[axis] - 1, b, bb, 2));
-  const hi = shape.clone().intersect(boxAlong(axis, b, bb.max[axis] + 1, bb, 2));
-  const mid = shape.clone().intersect(boxAlong(axis, a, b, bb, 2));
-  if (Math.abs(safeVol(lo) + safeVol(hi) - total) > total * 1e-3 || safeVol(mid) <= 0) {
-    throw new Error(`OpenCascade kon de vorm niet snijden in ${'xyz'[axis]} = ${b} voor de hoek. Verschuif het vlak iets.`);
-  }
-  const caps = hi.faces.filter((f) => {
-    if (f.geomType !== 'PLANE') return false;
-    if (Math.abs(f.center.toTuple()[axis] - b) > 1e-3) return false;
-    return Math.abs(Math.abs(f.normalAt().toTuple()[axis]) - 1) < 1e-6;
-  });
-  if (!caps.length) throw new Error(`geen doorsnede in ${'xyz'[axis]} = ${b} voor de hoek`);
-  const mb = bounds(mid);
-  const t0 = mb.min[t], t1 = mb.max[t], w = t1 - t0, tin = st > 0 ? t1 : t0;
-  const P = [0, 0, 0]; P[axis] = b; P[t] = tin;
-  const ang = (axis === 0 ? 1 : -1) * st * 90;
-  const L = b - a;
-  const vec = (d) => { const v = [0, 0, 0]; v[axis] = d; return v; };
-  let cor = null;
-  for (const f of caps) {
-    let c;
-    if (type === 'verstek') {
-      // echte verstek: arm 1 en arm 2 elk tot op het diagonaalvlak door de binnenhoek (profiel blijft overal gelijk)
-      const pa = basicFaceExtrusion(f, new Vector(vec(w)));
-      const pb = basicFaceExtrusion(f, new Vector(vec(-w))).rotate(ang, P, [0, 0, 1]);
-      const d1 = vec(1), d2 = [0, 0, 0]; d2[t] = st;
-      const at = (u, v) => [P[0] + u * d1[0] + v * d2[0], P[1] + u * d1[1] + v * d2[1]];
-      const zl = bb.min[2] - 1, zh = bb.max[2] - bb.min[2] + 2;
-      const tri = (pts) => draw(pts[0]).lineTo(pts[1]).lineTo(pts[2]).close().sketchOnPlane('XY', zl).extrude(zh);
-      const k = 1.5 * w;
-      const half1 = tri([at(0, 0), at(0, -k), at(k, -k)]);   // kant van arm 1
-      const half2 = tri([at(0, 0), at(k, 0), at(k, -k)]);    // kant van arm 2
-      c = pa.intersect(half1).fuse(pb.intersect(half2));
-    } else {
-      c = revolution(f, P, [0, 0, 1], ang);
-    }
-    cor = cor ? cor.fuse(c) : c;
-  }
-  let arm = null;
-  for (let k = 0; k < n; k++) { const m = mid.clone().translate(vec((k + 1) * L)); arm = arm ? arm.fuse(m) : m; }
-  const end = hi.clone().translate(vec(n * L));
-  arm = arm ? arm.fuse(end) : end;
-  arm = arm.rotate(ang, P, [0, 0, 1]);
-  let res = lo.fuse(cor).fuse(arm);
-  try { res = res.simplify(); } catch { /* ok */ }
-  const part2 = bounds(cor.fuse(arm));
-  return { shape: res, arms: [bounds(lo), part2], info: { axis, t, st, b, a, L, n, t0, t1, w, tin } };
-}
-
-// naden na een L-hoek: naden van de andere as binnen de doorsnede worden naden van arm 2 (en omgekeerd)
-export function cornerSeams(seams, info) {
-  const { axis, t, st, b, L, n, t0, t1, tin } = info;
-  const sa = seams[axis], stt = seams[t];
-  const map = (y) => (st > 0 ? b + (t1 - y) : b + (y - t0));
-  const na = [...sa.filter((v) => v <= b + 0.01), ...stt.filter((y) => y > t0 + 0.5 && y < t1 - 0.5).map(map)];
-  const nt = [...stt];
-  for (let k = 0; k <= n; k++) nt.push(tin + st * k * L);
-  for (const v of sa) if (v > b + 0.01) nt.push(tin + st * (v - b + n * L));
-  const out = [...seams];
-  out[axis] = [...new Set(na.map(r1))].sort((p, q) => p - q);
-  out[t] = [...new Set(nt.map(r1))].sort((p, q) => p - q);
-  return out;
-}
-
 // Verschil in doorsnede tussen twee vlakken (0 = gelijk): bij dupliceren moet dat ~0 zijn, anders ontstaat een trede.
 export function sectionDiff(shape, axis, a, b) {
   const bb = bounds(shape);
@@ -415,11 +342,8 @@ export function buildMold(vorm, opts) {
       .fuse(makeCylinder(collarR, 5, [pour[0], pour[1], zTop]));
     stopPart = { name: 'gietstop', type: 'stop', shape: stop, layer: 99, cell: null };
   }
-  // L-vorm: buitenkant = per arm een rechthoek (vorm-bb + wand), niet de volle bounding box
-  const rects = opts.arms?.length > 1 ? opts.arms.map((ab) => ({ min: [ab.min[0] - wall, ab.min[1] - wall], max: [ab.max[0] + wall, ab.max[1] + wall] })) : null;
   let block = makeBox(omin, omax);
-  if (rects) { block = null; for (const r of rects) { const bx = makeBox([r.min[0], r.min[1], omin[2]], [r.max[0], r.max[1], omax[2]]); block = block ? block.fuse(bx) : bx; } try { block = block.simplify(); } catch {} }
-  const ch = rects ? 0 : Math.max(0, opts.chamfer || 0);
+  const ch = Math.max(0, opts.chamfer || 0);
   if (ch > 0) {
     // 45° afschuining op de 4 staande buitenhoeken (hoekstukken, spanband)
     const h = omax[2] - omin[2] + 2;
@@ -442,43 +366,9 @@ export function buildMold(vorm, opts) {
   const Z = [omin[2], ...new Set([...sz, ...(lidLayer ? [bb.max[2]] : [])]), omax[2]].sort((x, y) => x - y);
   const layerNames = LAYER_NAMES(Z.length - 1, lidLayer);
 
-  // zones: normaal één raster; bij een L-hoek per arm een eigen raster (naden lopen niet door de andere arm)
-  const zones = [{ X, Y }];
-  if (rects && opts.corner) {
-    const C = opts.corner, ax = C.axis, t = C.t, st = C.st, minC = Math.max(20, (opts.tgWidth || 20) + 6);
-    const r1z = rects[0], r2z = rects[1];
-    const lim = (lst, lo, hi) => [...new Set(lst.filter((v) => v > lo + 0.5 && v < hi - 0.5).map(r1))].sort((p, q) => p - q);
-    const mapT = (y) => (st > 0 ? C.b + (C.t1 - y) : C.b + (y - C.t0));
-    const tIn = opts.seams[t].filter((y) => y > C.t0 + 0.5 && y < C.t1 - 0.5);
-    // zone 1: arm 1 tot het hoekvlak b
-    const z1a = [r1z.min[ax], ...lim(opts.seams[ax], r1z.min[ax], C.b), C.b];
-    // zone 1 loopt in t door tot de buitenkant van arm 2: de binnenwand van arm 2 (a < b) hoort bij zone 1
-    const tLo = Math.min(r1z.min[t], r2z.min[t]), tHi = Math.max(r1z.max[t], r2z.max[t]);
-    const s1 = lim(opts.seams[t], r1z.min[t], r1z.max[t]);
-    const far = [];
-    for (let k = 1; k <= C.n; k++) far.push(C.tin + st * k * C.L);
-    for (const v of opts.seams[ax]) if (v > C.b + 0.01) far.push(C.tin + st * (v - C.b + C.n * C.L));
-    // naad op de buitenkant van arm 1 (binnenhoek van de mal): geen inkeping in het binnenhoekstuk
-    const E = st > 0 ? r1z.max[t] : r1z.min[t];
-    const ok = (v) => (st > 0 ? v >= C.tin + minC : v <= C.tin - minC) && Math.abs(v - E) >= minC && [...s1, tLo, tHi].every((w) => Math.abs(w - v) >= 0.5);
-    const z1t = [tLo, ...[...new Set([...s1, E, ...far.filter(ok)].map(r1))].sort((p, q) => p - q), tHi];
-    // zone 2: hoek + arm 2; naden te dicht bij de zonegrens vallen weg
-    let a2 = tIn.map(mapT).filter((v) => Math.abs(v - C.b) >= minC);
-    let t2 = [];
-    for (let k = 0; k <= C.n; k++) t2.push(C.tin + st * k * C.L);
-    for (const v of opts.seams[ax]) if (v > C.b + 0.01) t2.push(C.tin + st * (v - C.b + C.n * C.L));
-    t2 = [...t2, ...tIn.filter((y) => Math.abs(y - C.tin) >= minC)];
-    const z2a = [C.b, ...lim(a2, C.b, r2z.max[ax]), r2z.max[ax]];
-    const z2t = [r2z.min[t], ...lim(t2, r2z.min[t], r2z.max[t]), r2z.max[t]];
-    const mk = (aL, tL) => (ax === 0 ? { X: aL, Y: tL } : { X: tL, Y: aL });
-    zones.length = 0;
-    zones.push(mk(z1a, z1t), mk(z2a, z2t));
-  }
   const extras = [];
   const pieces = [];
   for (let k = 0; k < (opts.floorOnly ? 1 : Z.length - 1); k++) {
-   for (let zi = 0; zi < zones.length; zi++) {
-    const { X, Y } = zones[zi];
     for (let i = 0; i < X.length - 1; i++) {
       for (let j = 0; j < Y.length - 1; j++) {
         const cellBox = makeBox([X[i], Y[j], Z[k]], [X[i + 1], Y[j + 1], Z[k + 1]]);
@@ -487,71 +377,28 @@ export function buildMold(vorm, opts) {
         sols.forEach((s, n) => {
           const endX = i === 0 || i === X.length - 2, endY = j === 0 || j === Y.length - 2;
           let plan = endX && endY ? 'hoek' : endX || endY ? 'wand' : 'vloer';
-          let pull = null;
-          if (rects) ({ plan, pull } = planL(s, rects, k, closed && k === Z.length - 2));
           if (plan === 'vloer' && k > 0) plan = 'binnen';
           if (closed && k === Z.length - 2) plan = 'deksel';
-          pieces.push({ shape: s, layer: k, layerName: layerNames[k], i, j, n, plan, pullL: pull, zone: zi,
+          pieces.push({ shape: s, layer: k, layerName: layerNames[k], i, j, n, plan,
             cell: [[X[i], Y[j], Z[k]], [X[i + 1], Y[j + 1], Z[k + 1]]] });
         });
       }
     }
-   }
   }
 
-  // L-vorm: kleine losse stukjes (naad valt op de holtewand, bv. de afronding bovenaan) bij de delen ernaast voegen,
-  // per buurcel opgesplitst zodat elk stuk binnen het raster van die buur blijft
-  if (rects) {
-    for (let q = pieces.length - 1; q >= 0; q--) {
-      const P = pieces[q];
-      if (safeVol(P.shape) > 5000) continue;
-      const pb = bounds(P.shape);
-      let used = 0;
-      for (const Q of pieces) {
-        if (Q === P || Q.layer !== P.layer || (Q.zone === P.zone && Q.i === P.i && Q.j === P.j)) continue;
-        const ax = [0, 1].find((a) => Math.abs(Q.cell[1][a] - P.cell[0][a]) < 0.01 || Math.abs(Q.cell[0][a] - P.cell[1][a]) < 0.01);
-        if (ax === undefined) continue;
-        const lo = [0, 1, 2].map((a) => (a === ax ? pb.min[a] - 1 : Q.cell[0][a])), hi = [0, 1, 2].map((a) => (a === ax ? pb.max[a] + 1 : Q.cell[1][a]));
-        if ([0, 1, 2].some((a) => a !== ax && (hi[a] < pb.min[a] + 0.01 || lo[a] > pb.max[a] - 0.01))) continue;
-        let sub; try { sub = P.shape.clone().intersect(makeBox(lo, hi)); } catch { continue; }
-        if (safeVol(sub) < 1) continue;
-        try {
-          const f = Q.shape.clone().fuse(sub);
-          if (solidsOf(f).length !== 1) continue;
-          Q.shape = f.simplify(); used += safeVol(sub);
-        } catch {}
-      }
-      if (used > 0) pieces.splice(q, 1);
-    }
-  }
   lap('cellen');
   // vaste losrichting per deel (open gipsvlak = buitenkant van de mal)
   const lidK = closed ? Z.length - 2 : -1;
-  for (const P of pieces) P.pull = rects ? (P.layer === lidK ? { a: 2, s: 1 } : P.pullL) : pullFor(P, X, Y, lidK);
+  for (const P of pieces) P.pull = pullFor(P, X, Y, lidK);
   for (const P of pieces) if (!P.pull) P.pull = bestPull(P.shape);
-  // L-vorm: vloerdelen met een stuk gebogen holtewand (buitenbocht) mogen zijdelings uit de siliconen als dat beter lost
-  if (rects) for (const P of pieces) {
-    if (P.layer === lidK || (P.plan === 'vloer' && P.layer > 0)) continue;
-    let r; try { r = castAnalysis(P.shape.mesh({ tolerance: 0.2, angularTolerance: 0.3 })); } catch { continue; }
-    const cur = r.dirs.find((q) => q.a === P.pull.a && q.s === P.pull.s);
-    if (!cur || cur.vol < 100) continue;
-    const alt = r.dirs.filter((q) => q.a !== 2).sort((p, q) => p.vol - q.vol)[0];
-    if (alt && alt.vol < cur.vol / 4) {
-      P.pull = { a: alt.a, s: alt.s };
-      const C = opts.corner;
-      const inner = C && P.zone === 0 && Math.abs(P.cell[1][C.axis] - C.b) < 0.01 && P.cell[0][C.t] <= C.tin + 0.01 && P.cell[1][C.t] >= C.tin - 0.01;
-      if (P.plan === 'vloer') P.plan = inner ? 'binnenhoek' : 'bocht';
-    }
-  }
 
   // locks
   const lockLog = [...lockLog0];
   const keyOpts = { ...opts, outer: { min: omin, max: omax } };
   // tussen dekselcellen van dezelfde strook geen tand (die worden samengevoegd)
-  if (opts.tongue) addSplines(pieces, X, Y, Z, M, { ...opts, outer: { min: omin, max: omax }, lidSkip: closed && !rects ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
+  if (opts.tongue) addSplines(pieces, X, Y, Z, M, { ...opts, outer: { min: omin, max: omax }, lidSkip: closed ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
   lap('locks');
-  if (closed && rects) lockLog.push('L-hoek: dekselcellen blijven losse delen (geen stroken)');
-  if (closed && !rects) {
+  if (closed) {
     // dekselcellen met dezelfde index langs de herhaalas samenvoegen tot één strook
     const R = repAx === 0 ? X : Y;
     const strips = [];
@@ -626,38 +473,6 @@ function pullFor(P, X, Y, lidK) {
   if (P.layer === 0) return { a: 2, s: -1 };
   return null;
 }
-// L-vorm: plan en losrichting uit de buitenvlakken van het stuk (vlak met de buitenrand van de mal)
-function planL(shape, rects, layer, isLid) {
-  const inside = (x, y) => rects.some((r) => x > r.min[0] - 1e-6 && x < r.max[0] + 1e-6 && y > r.min[1] - 1e-6 && y < r.max[1] + 1e-6);
-  const sb = bounds(shape);
-  const ext = new Map(); // 'a,s' -> extreem?
-  for (const f of shape.faces) {
-    if (f.geomType !== 'PLANE') continue;
-    let nrm; try { nrm = f.normalAt(f.center).toTuple(); } catch { continue; }
-    const a = Math.abs(nrm[0]) > 0.999 ? 0 : Math.abs(nrm[1]) > 0.999 ? 1 : -1;
-    if (a < 0) continue;
-    try { if (measureArea(f) < 1) continue; } catch { continue; }
-    const sg = Math.sign(nrm[a]), c = f.center.toTuple();
-    const p = [c[0], c[1]]; p[a] += sg * 0.5;
-    if (inside(p[0], p[1])) continue;
-    const extreme = Math.abs(c[a] - (sg > 0 ? sb.max[a] : sb.min[a])) < 0.05;
-    const key = `${a},${sg}`;
-    ext.set(key, (ext.get(key) ?? true) && extreme);
-  }
-  const dirs = [...ext.entries()].map(([k, e]) => { const [a, s] = k.split(',').map(Number); return { a, s, e }; });
-  if (isLid) return { plan: 'deksel', pull: { a: 2, s: 1 } };
-  // binnenhoek (L-vormig stuk in de holle hoek van de L): recht uit langs Z
-  if (dirs.some((d) => !d.e) || (dirs.length === 2 && dirs[0].a === dirs[1].a)) return { plan: 'binnenhoek', pull: { a: 2, s: layer === 0 ? -1 : 1 } };
-  if (dirs.length >= 2) {
-    const sx = dirs.find((d) => d.a === 0)?.s, sy = dirs.find((d) => d.a === 1)?.s;
-    if (sx < 0 && sy < 0) return { plan: 'hoek', pull: { a: 1, s: -1 } };
-    if (sx > 0 && sy < 0) return { plan: 'hoek', pull: { a: 0, s: 1 } };
-    if (sx > 0 && sy > 0) return { plan: 'hoek', pull: { a: 1, s: 1 } };
-    return { plan: 'hoek', pull: { a: 0, s: -1 } };
-  }
-  if (dirs.length === 1) return { plan: 'wand', pull: { a: dirs[0].a, s: dirs[0].s } };
-  return { plan: 'vloer', pull: layer === 0 ? { a: 2, s: -1 } : null };
-}
 function bestPull(shape) {
   const r = castAnalysis(shape.mesh({ tolerance: 0.2, angularTolerance: 0.3 }));
   return { a: r.best.a, s: r.best.s };
@@ -688,13 +503,10 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
   const splines = [];
   const cx = (X[0] + X[X.length - 1]) / 2, cy = (Y[0] + Y[Y.length - 1]) / 2;
   const PT = { faces: 0, tong: 0, groove: 0, cutprev: 0, apply: 0 }; let pt = Date.now(); const plap = (k) => { PT[k] += Date.now() - pt; pt = Date.now(); };
-  // buren: cellen die een vlak delen (werkt ook met meerdere rasters, bv. een L-hoek)
-  const touching = (A, axis) => pieces.filter((B) => B !== A && Math.abs(B.cell[0][axis] - A.cell[1][axis]) < 0.01
-    && [0, 1, 2].every((o) => o === axis || (Math.min(A.cell[1][o], B.cell[1][o]) - Math.max(A.cell[0][o], B.cell[0][o]) > 0.5)));
   for (const A of pieces) {
-    for (const axis of [0, 1, 2]) {
-      const pos = A.cell[1][axis];
-      for (const B of touching(A, axis)) {
+    const nb = [[0, A.i + 1, A.j, A.layer, X[A.i + 1]], [1, A.i, A.j + 1, A.layer, Y[A.j + 1]], [2, A.i, A.j, A.layer + 1, Z[A.layer + 1]]];
+    for (const [axis, i, j, k, pos] of nb) {
+      for (const B of byCell.get(`${k},${i},${j}`) || []) {
         if (opts.lidSkip && axis === opts.lidSkip.axis && A.layer === opts.lidSkip.k && B.layer === opts.lidSkip.k) continue;
         if (opts.floorOnly && A.plan !== 'vloer' && B.plan !== 'vloer') continue; // enkel de vloer nodig
         pt = Date.now(); const fa = facesOnPlane(A.shape, axis, pos, 1), fb = facesOnPlane(B.shape, axis, pos, -1); plap('faces');
@@ -712,12 +524,12 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
         // open gipsvlak op de naad? dan kan daar niets
         if ((A.pull.a === axis && A.pull.s > 0) || (B.pull.a === axis && B.pull.s < 0)) { log.push(`${tag}: valt op een open gipsvlak, geen tand`); continue; }
         const sideA = A.pull.a !== axis, sideB = B.pull.a !== axis;
-        let p, ps = 0, own = null; // ps: aan welke kant (±) van p ligt het open gipsvlak
+        let p, ps = 0; // ps: aan welke kant (±) van p ligt het open gipsvlak
         if (sideA && sideB) {
           if (A.pull.a !== B.pull.a) { log.push(`${tag}: buren hebben een andere losrichting, geen tand`); continue; }
-          p = A.pull.a; ps = A.pull.s; own = A;
-        } else if (sideA) { p = A.pull.a; ps = A.pull.s; own = A; }
-        else if (sideB) { p = B.pull.a; ps = B.pull.s; own = B; }
+          p = A.pull.a; ps = A.pull.s;
+        } else if (sideA) { p = A.pull.a; ps = A.pull.s; }
+        else if (sideB) { p = B.pull.a; ps = B.pull.s; }
         else {
           // beide buren hebben hier hun achterkant: tand vanaf een buitenkant die de naad raakt (eerst staand, dan onder/boven)
           const cand = [...o.filter((a) => a !== 2), ...o.filter((a) => a === 2)];
@@ -781,14 +593,13 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
             continue;
           }
           const L = Math.max(w / 2 + 2, thick - tgDist);
-          const o0 = [...q]; o0[p] = own ? own.cell[ps > 0 ? 1 : 0][p] : ps > 0 ? outer.max[p] : outer.min[p]; // open gipsvlak van het deel (L: niet altijd de buitenkant van de mal)
+          const o0 = [...q]; o0[p] = ps > 0 ? outer.max[p] : outer.min[p];
           const uDir = [0, 0, 0]; uDir[p] = -ps;              // van de buitenkant naar binnen
           const nDir = [0, 0, 0]; nDir[axis] = sign;          // naar de buur met de groef
           const e = 0.5 * Math.tan(tgDraft * Math.PI / 180);   // overlap 0,5 mm onder het naadvlak: breedte/lengte compenseren
           const b0 = o0.map((v, i) => v - nDir[i] * 0.5);
           const tongue = rib(b0, uDir, nDir, -2, L + e, w + 2 * e, h + 0.5, tgDraft).intersect(M.clone())
             .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
-          if (!solidsOf(tongue).length) { log.push(`${tag}: geen plaats voor een tand`); continue; }
           plap('tong');
           const groove = rib(o0.map((v, i) => v - nDir[i] * 0.01), uDir, nDir, -2, L + clearance, w + 2 * clearance, h + clearance + 0.01, tgDraft);
           // kruisende tanden in dezelfde buurcel: de latere tand wijkt voor de groef van de eerdere
@@ -817,7 +628,7 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
     const apply = (sh, list, how) => {
       if (!list.length) return sh;
       if (list.length > 1 && apart(list)) { try { return sh[how](makeCompound(list)); } catch {} }
-      for (const x of list) { try { sh = sh[how](x); } catch { log.push(`${p.name || p.plan}: tand/groef kon niet worden toegevoegd`); } }
+      for (const x of list) sh = sh[how](x);
       return sh;
     };
     s = apply(s, fuse, 'fuse');

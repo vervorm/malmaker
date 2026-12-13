@@ -31,7 +31,6 @@
   let axisInfo = $state([null, null, null]);
   let axes = $state([0, 1, 2].map(() => newAxis()));
   let variantInfo = $state(null);
-  let cornerRes = null; // L-hoek: { arms, info } van de getoonde variant
   let picking = $state(false);
   let pickPts = $state([]);
   let pickMsg = $state('');
@@ -84,10 +83,9 @@
     if (step !== 1 && moldOuter && moldInfo?.grid && view !== 'master') {
       const { min, max } = moldOuter, { X, Y, Z } = moldInfo.grid;
       const S = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]), ts = Math.max(4, S * 0.035), e = ts * 1.4;
-      const Lm = moldInfo.grid.L;
-      if (!Lm) chain(X, 0, [0, min[1] - e, min[2]], [0, 1, 0], ts);
+      chain(X, 0, [0, min[1] - e, min[2]], [0, 1, 0], ts);
       chain([min[0], max[0]], 0, [0, min[1] - 2.4 * e, min[2]], [0, 1, 0], ts);
-      if (!Lm) chain(Y, 1, [max[0] + e, 0, min[2]], [1, 0, 0], ts);
+      chain(Y, 1, [max[0] + e, 0, min[2]], [1, 0, 0], ts);
       chain([min[1], max[1]], 1, [max[0] + 2.4 * e, 0, min[2]], [1, 0, 0], ts);
       chain(Z, 2, [min[0] - e, min[1], 0], [1, 0, 0], ts);
       chain([min[2], max[2]], 2, [min[0] - 2.4 * e, min[1], 0], [1, 0, 0], ts);
@@ -139,7 +137,6 @@
   function applyAxes(saved) {
     axes = [0, 1, 2].map((a) => {
       const ax = { ...newAxis(), ...(saved[a] || {}) };
-      ax.hoek = { ...newAxis().hoek, ...(ax.hoek || {}) };
       ax.planes = (ax.planes || []).map((p) => ({ ...newPlane(p.pos), count: p.count || 0 }));
       ax.planes.forEach((pl) => validate(a, pl));
       return ax;
@@ -200,7 +197,7 @@
   }
 
   function newAxis() {
-    return { choice: -1, zone: null, planes: [], raster: 50, align: 'midden', offset: 0, extra: '', hoek: { on: false, turn: 1, type: 'rond', n: 1 } };
+    return { choice: -1, zone: null, planes: [], raster: 50, align: 'midden', offset: 0, extra: '' };
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -420,16 +417,6 @@
     clearTimeout(timer);
     timer = setTimeout(() => refreshVariant(), 120);
   }
-  // L-hoek: as (X of Y) met minstens 2 vlakken en hoek aan; -1 = geen
-  function activeHoek() {
-    for (const a of [0, 1]) if (axes[a].hoek?.on && axes[a].planes.length >= 2) return a;
-    return -1;
-  }
-  function setHoek(a, patch) {
-    axes[a].hoek = { ...axes[a].hoek, ...patch };
-    if (patch.on) axes[1 - a].hoek = { ...axes[1 - a].hoek, on: false };
-    changed();
-  }
   function planOf(a, noRep = false) {
     const ax = axes[a];
     const extra = ax.extra.split(/[;, ]+/).map(Number).filter((v) => ax.extra.trim() && Number.isFinite(v));
@@ -460,15 +447,6 @@
       // snijvlakken gewijzigd: oude maldelen horen niet meer bij deze variant
       if (markStale && moldPieces.length) clearMold();
       variant = G.makeVariant(base, cuts);
-      cornerRes = null;
-      const ha = activeHoek();
-      if (ha >= 0) {
-        const ps = [...axes[ha].planes].sort((p, q) => p.pos - q.pos), h = axes[ha].hoek;
-        const pa = ps[ps.length - 2], pb = ps[ps.length - 1];
-        const bV = toVariant(ha, pb.pos), L = pb.pos - pa.pos;
-        const c = G.corner(variant, ha, bV - L, bV, { turn: h.turn, type: h.type, n: h.n });
-        variant = c.shape; cornerRes = { arms: c.arms, info: c.info };
-      }
       gapWarn = {};
       for (const c of cuts) if (c.kind === 'dup') { const d = G.sectionDiff(base, c.axis, c.a, c.b); if (d > 0.01) gapWarn[`${c.axis}:${c.a}`] = Math.round(d * 100); }
       const bb = G.bounds(variant);
@@ -477,8 +455,8 @@
       const e = variant.meshEdges({ tolerance: 0.1, angularTolerance: 0.2 });
       viewer.setVorm(m, e, { opacity: moldPieces.length && showMold ? 0.35 : 1 });
       const planes = [];
-      seams.forEach((s, a) => s.forEach((pos) => { if (cornerRes && a === cornerRes.info.axis && pos > cornerRes.info.b + 0.01) return; if ((pos > bb.min[a] + 0.5 && pos < bb.max[a] - 0.5) || Math.abs(pos - bb.min[a]) < 0.01 || Math.abs(pos - bb.max[a]) < 0.01) planes.push({ axis: a, pos, kind: 'seam', key: `n${a}:${pos}` }); }));
-      axes.forEach((ax, a) => ax.planes.forEach((p, k) => (cornerRes && a === cornerRes.info.axis && toVariant(a, p.pos) > cornerRes.info.b + 0.01) || planes.push({ axis: a, pos: toVariant(a, p.pos), kind: 'cut', key: `c${a}:${k}`, a, k })));
+      seams.forEach((s, a) => s.forEach((pos) => { if ((pos > bb.min[a] + 0.5 && pos < bb.max[a] - 0.5) || Math.abs(pos - bb.min[a]) < 0.01 || Math.abs(pos - bb.max[a]) < 0.01) planes.push({ axis: a, pos, kind: 'seam', key: `n${a}:${pos}` }); }));
+      axes.forEach((ax, a) => ax.planes.forEach((p, k) => planes.push({ axis: a, pos: toVariant(a, p.pos), kind: 'cut', key: `c${a}:${k}`, a, k })));
       viewer.setPlanes(moldPieces.length && showMold ? [] : planes, bb);
       if (selPlane && !planes.some((q) => q.key === selPlane.key)) { selPlane = null; }
       viewer.highlightPlane(selPlane?.key);
@@ -505,11 +483,11 @@
     if (!variant) return;
     await work('Maldelen en locks genereren…', async () => {
       const { seams } = cutsAndSeams();
-      const res = G.buildMold(variant, { ...mold, pourAt: null, seams, arms: cornerRes?.arms, corner: cornerRes?.info });
+      const res = G.buildMold(variant, { ...mold, pourAt: null, seams });
       // vloer enkel in 3M+1F-delen: extra vloer uit één stuk (4M) voor de mal zonder herhaling
       let extra = null;
       const floors = res.pieces.filter((p) => p.plan === 'vloer');
-      if (!cornerRes && floors.length && floors.every((p) => (p.keys?.f || 0) > 0) && base) {
+      if (floors.length && floors.every((p) => (p.keys?.f || 0) > 0) && base) {
         const r2 = G.buildMold(base, { ...mold, closed: false, floorOnly: true, pourAt: null, seams: [0, 1, 2].map((a) => { const q = planOf(a, true).seams; return a < 2 && q.length > 2 ? [q[0], q[q.length - 1]] : q; }) });
         const f = r2.pieces.find((p) => p.plan === 'vloer');
         if (f && !(f.keys?.f)) Object.assign(f, { uid: 'onder-vloer-4M', count: 1, group: res.pieces.reduce((g, q) => Math.max(g, q.group || 0), 0) + 1, extra: true }), extra = f;
@@ -561,7 +539,7 @@
         }
         return { uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, volume: p.volume, type: p.type, pull: p.pull, keys: p.keys, cast, color: palette(moldPieces.find((q) => q.uid === p.uid).group) };
       });
-      moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z, L: !!cornerRes }, pour: res.pourInfo };
+      moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z }, pour: res.pourInfo };
       moldStale = false;
       saveLast({ mold: true });
     });
@@ -862,30 +840,6 @@
                 <label>Extra naden<input type="text" placeholder="bv. -2; 40" bind:value={ax.extra} onchange={changed} /></label>
               </div>
               <p class="muted">naden: {variantInfo?.seams[a].join(', ') || '–'}</p>
-              {#if a < 2 && ax.planes.length >= 2}
-                <div class="hoek">
-                  <div class="toggle small">
-                    <button class:on={!ax.hoek.on} onclick={() => setHoek(a, { on: false })}>Recht</button>
-                    <button class:on={ax.hoek.on} onclick={() => setHoek(a, { on: true })}>L-hoek</button>
-                  </div>
-                  {#if ax.hoek.on}
-                    <div class="toggle small">
-                      <button class:on={ax.hoek.type === 'verstek'} onclick={() => setHoek(a, { type: 'verstek' })}>Verstek</button>
-                      <button class:on={ax.hoek.type === 'rond'} onclick={() => setHoek(a, { type: 'rond' })}>Volle afronding</button>
-                    </div>
-                    <div class="toggle small">
-                      <button class:on={ax.hoek.turn < 0} onclick={() => setHoek(a, { turn: -1 })}>naar −{AX[1 - a]}</button>
-                      <button class:on={ax.hoek.turn > 0} onclick={() => setHoek(a, { turn: 1 })}>naar +{AX[1 - a]}</button>
-                    </div>
-                    <span class="stepper" title="Herhalingen van de ruimte in de tweede arm">
-                      arm 2
-                      <button onclick={() => setHoek(a, { n: Math.max(0, ax.hoek.n - 1) })}>−</button>
-                      <b>+{ax.hoek.n}</b>
-                      <button onclick={() => setHoek(a, { n: ax.hoek.n + 1 })}>+</button>
-                    </span>
-                  {/if}
-                </div>
-              {/if}
             {:else}
               <label class="row small">Extra naden<input type="text" placeholder="bv. 0" bind:value={ax.extra} onchange={changed} /></label>
             {/if}
