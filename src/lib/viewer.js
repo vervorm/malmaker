@@ -54,8 +54,75 @@ export class Viewer {
     });
     new ResizeObserver(() => this.resize()).observe(el);
     this.resize();
-    const loop = () => { this.controls.update(); this.renderer.render(this.scene, this.camera); requestAnimationFrame(loop); };
+    this._initCube();
+    const loop = () => { this.controls.update(); this.renderer.render(this.scene, this.camera); this._renderCube(); requestAnimationFrame(loop); };
     loop();
+  }
+  // ---- navigatiekubus (rechtsboven): draait mee, klik op vlak/rand/hoek = kijkrichting ----
+  _initCube() {
+    const S = 120;
+    const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    r.setPixelRatio(window.devicePixelRatio); r.setSize(S, S);
+    Object.assign(r.domElement.style, { position: 'absolute', top: '10px', right: '10px', width: S + 'px', height: S + 'px', cursor: 'pointer', zIndex: 5 });
+    if (getComputedStyle(this.el).position === 'static') this.el.style.position = 'relative';
+    this.el.appendChild(r.domElement);
+    this.cubeRenderer = r;
+    this.cubeScene = new THREE.Scene();
+    this.cubeCam = new THREE.OrthographicCamera(-2.2, 2.2, 2.2, -2.2, 0.1, 20);
+    const face = (txt) => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d');
+      g.fillStyle = '#d9d6cf'; g.fillRect(0, 0, 128, 128);
+      g.strokeStyle = '#a9a59a'; g.lineWidth = 4; g.strokeRect(2, 2, 124, 124);
+      g.fillStyle = '#3d3a33'; g.font = '600 30px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 64, 66);
+      const t = new THREE.CanvasTexture(c); t.anisotropy = 4;
+      return new THREE.MeshBasicMaterial({ map: t });
+    };
+    // gebouwd in Y-op, daarna +90° rond X: lokaal +x Rechts, -x Links, +y Boven, -y Onder, +z Voor (-Y), -z Achter (+Y)
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), ['Rechts', 'Links', 'Boven', 'Onder', 'Voor', 'Achter'].map(face));
+    cube.rotation.x = Math.PI / 2;
+    this.cubeScene.add(cube);
+    this.cubeMesh = cube;
+    this.cubeScene.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), new THREE.LineBasicMaterial({ color: 0x8a8678 })).rotateX(Math.PI / 2));
+    // assen vanuit de hoek (-1,-1,-1)
+    const o = new THREE.Vector3(-1.25, -1.25, -1.25);
+    for (const [d, c] of [[[1, 0, 0], 0xe5484d], [[0, 1, 0], 0x7cb342], [[0, 0, 1], 0x2f7fe0]]) {
+      const g = new THREE.BufferGeometry().setFromPoints([o, o.clone().add(new THREE.Vector3(...d).multiplyScalar(2.9))]);
+      this.cubeScene.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: c })));
+      const lc = document.createElement('canvas'); lc.width = lc.height = 64;
+      const lg = lc.getContext('2d'); lg.fillStyle = '#' + c.toString(16).padStart(6, '0'); lg.font = '700 48px system-ui, sans-serif'; lg.textAlign = 'center'; lg.textBaseline = 'middle';
+      lg.fillText('XYZ'[d.indexOf(1)], 32, 34);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(lc), depthTest: false }));
+      sp.position.copy(o.clone().add(new THREE.Vector3(...d).multiplyScalar(3.25))); sp.scale.set(0.55, 0.55, 1);
+      this.cubeScene.add(sp);
+    }
+    const ray = new THREE.Raycaster();
+    r.domElement.addEventListener('pointerdown', (e) => {
+      const b = r.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), this.cubeCam);
+      const hit = ray.intersectObject(cube)[0];
+      if (!hit) return;
+      const p = hit.point, q = (v) => (Math.abs(v) > 0.6 ? Math.sign(v) : 0);
+      this.viewFrom([q(p.x), q(p.y), q(p.z)]);
+    });
+  }
+  _renderCube() {
+    if (!this.cubeRenderer) return;
+    const d = this.camera.position.clone().sub(this.controls.target).normalize();
+    this.cubeCam.position.copy(d.multiplyScalar(6));
+    this.cubeCam.up.copy(this.camera.up);
+    this.cubeCam.lookAt(0, 0, 0);
+    this.cubeRenderer.render(this.cubeScene, this.cubeCam);
+  }
+  // camera in richting dir (vanaf het doel), zelfde afstand
+  viewFrom(dir) {
+    const v = new THREE.Vector3(...dir);
+    if (v.lengthSq() === 0) return;
+    if (!v.x && !v.y) v.y = -1e-3; // recht van boven/onder: OrbitControls heeft een kleine helling nodig
+    const t = this.controls.target, dist = this.camera.position.distanceTo(t);
+    this.camera.position.copy(t.clone().add(v.normalize().multiplyScalar(dist)));
+    this.camera.lookAt(t);
+    this.controls.update();
   }
   resize() {
     const w = this.el.clientWidth, h = this.el.clientHeight;
