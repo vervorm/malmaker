@@ -480,6 +480,17 @@
   }
   const palette = (i) => `hsl(${(i * 47) % 360}, 38%, ${60 + (i % 3) * 7}%)`;
 
+  // lagen (behalve het deksel) met meer dan één deel en geen enkele horizontale lock (Steven 14 dec)
+  function layersWithoutHLocks(pieces) {
+    const by = new Map();
+    for (const p of pieces) if (p.type === 'mal' && p.layerName && p.layerName !== 'deksel') by.set(p.layerName, [...(by.get(p.layerName) || []), p]);
+    const out = [];
+    for (const [name, ps] of by) {
+      const loose = ps.filter((p) => !p.hLocks).length;
+      if (ps.length > 1 && loose) out.push({ name, all: loose === ps.length, loose, n: ps.length });
+    }
+    return out;
+  }
   async function generate() {
     if (!variant) return;
     await work('Maldelen en locks genereren…', async () => {
@@ -540,7 +551,7 @@
         }
         return { uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, volume: p.volume, type: p.type, pull: p.pull, keys: p.keys, cast, color: palette(moldPieces.find((q) => q.uid === p.uid).group) };
       });
-      moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z }, pour: res.pourInfo };
+      moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z }, pour: res.pourInfo, noH: layersWithoutHLocks(res.pieces) };
       moldStale = false;
       saveLast({ mold: true });
     });
@@ -969,6 +980,7 @@
             <p class="selinfo" style="--c:{sc.level === 'ok' ? '#30a46c' : sc.level === 'licht' ? '#f5a623' : '#e5484d'}">{selected}: {sc.side} ({sc.dir}), {sc.text}.{#if sc.why}{" "}Oplossing: {sc.why}.{/if}{#if sc.level !== 'ok' && showUndercut}{" "}Rood = waar de siliconen het deel vasthoudt.{/if}</p>
           {/if}
           <label class="row small"><input type="checkbox" bind:checked={showUndercut} onchange={() => viewer.markUndercuts(selected, showUndercut ? undercutOf : null)} /> Ondersnijdingen rood tonen</label>
+          {#each moldInfo.noH || [] as w}<p class="warn">{w.all ? `Laag ${w.name}: geen horizontale locks, de ${w.n} delen houden elkaar zijdelings niet vast.` : `Laag ${w.name}: ${w.loose} van ${w.n} delen zonder horizontale lock.`}</p>{/each}
           {#if moldInfo.log.length}
             <details><summary>{moldInfo.log.length} naden zonder sleutel</summary>
               <ul>{#each moldInfo.log as l}<li>{l}</li>{/each}</ul>

@@ -194,3 +194,6 @@ Printplaat: blokken niet meer 90° gedraaid (zelfde X/Y-richting als in de mal),
 ## v2.0.7
 Stap 1: **Testvorm**-knoppen (Kubus 100, Balk 200×80, Cilinder Ø100, Stadion 160×80, Beker conisch), alle randen R5,
 in de app gemaakt (geen STEP-bestand nodig). Ze laden zoals een STEP-bestand (ook herladen werkt).
+
+## v2.0.8
+Stap 2: waarschuwing per laag zonder horizontale locks (of met delen zonder horizontale lock). Het deksel telt niet mee.

@@ -588,7 +588,7 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
             let tg = tongue;
             for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
             splines.push({ Mp, Fp, groove });
-            op(Mp).fuse.push(tg);
+            op(Mp).fuse.push(tg); if (axis !== 2) { Mp.hLocks = (Mp.hLocks || 0) + 1; Fp.hLocks = (Fp.hLocks || 0) + 1; }
             op(Fp).cut.push(groove);
             continue;
           }
@@ -608,7 +608,7 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
           for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
           plap('cutprev');
           splines.push({ Mp, Fp, groove });
-          op(Mp).fuse.push(tg);
+          op(Mp).fuse.push(tg); if (axis !== 2) { Mp.hLocks = (Mp.hLocks || 0) + 1; Fp.hLocks = (Fp.hLocks || 0) + 1; }
           op(Fp).cut.push(groove);
         } catch (e) { log.push(`${tag}: tand mislukt (${e.message || e})`); }
       }
