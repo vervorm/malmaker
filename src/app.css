@@ -132,3 +132,7 @@ label.mini input[type=number] { width: 46px; }
 .platerow input { width: 80px; }
 .testvormen { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 6px 0; font-size: 12px; color: var(--muted); }
 .testvormen span { margin-right: 4px; }
+.alarm { background: #e5484d; color: #fff; border-radius: 8px; padding: 10px 12px; margin: 8px 0 0; font-size: 14px; font-weight: 600; line-height: 1.35; box-shadow: 0 2px 8px rgba(229, 72, 77, 0.35); }
+.alarm div + div { margin-top: 4px; }
+.alarm b { margin-right: 4px; }
+.alarm.over { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); max-width: 70%; z-index: 5; margin: 0; font-size: 15px; pointer-events: none; }

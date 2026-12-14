@@ -766,6 +766,9 @@
       <div class="topact">
         <button class="primary" disabled={!!busy} onclick={generate}>{moldInfo ? 'Maldelen opnieuw genereren' : 'Maldelen genereren'}</button>
         {#if moldStale}<p class="warn">De variant is gewijzigd; genereer de maldelen opnieuw.</p>{/if}
+        {#if moldInfo?.noH?.length && !moldStale}
+          <div class="alarm">{#each moldInfo.noH as w}<div><b>⚠</b> {w.all ? `Laag ${w.name}: geen horizontale locks, de ${w.n} delen houden elkaar zijdelings niet vast` : `Laag ${w.name}: ${w.loose} van ${w.n} delen zonder horizontale lock`}</div>{/each}</div>
+        {/if}
       </div>
     {:else if step === 3 && moldInfo}
       <div class="topact">
@@ -980,7 +983,6 @@
             <p class="selinfo" style="--c:{sc.level === 'ok' ? '#30a46c' : sc.level === 'licht' ? '#f5a623' : '#e5484d'}">{selected}: {sc.side} ({sc.dir}), {sc.text}.{#if sc.why}{" "}Oplossing: {sc.why}.{/if}{#if sc.level !== 'ok' && showUndercut}{" "}Rood = waar de siliconen het deel vasthoudt.{/if}</p>
           {/if}
           <label class="row small"><input type="checkbox" bind:checked={showUndercut} onchange={() => viewer.markUndercuts(selected, showUndercut ? undercutOf : null)} /> Ondersnijdingen rood tonen</label>
-          {#each moldInfo.noH || [] as w}<p class="warn">{w.all ? `Laag ${w.name}: geen horizontale locks, de ${w.n} delen houden elkaar zijdelings niet vast.` : `Laag ${w.name}: ${w.loose} van ${w.n} delen zonder horizontale lock.`}</p>{/each}
           {#if moldInfo.log.length}
             <details><summary>{moldInfo.log.length} naden zonder sleutel</summary>
               <ul>{#each moldInfo.log as l}<li>{l}</li>{/each}</ul>
@@ -1075,6 +1077,9 @@
 
   <main>
     <div class="view" bind:this={viewEl}></div>
+    {#if step === 2 && view !== 'master' && moldInfo?.noH?.length && !moldStale}
+      <div class="alarm over">{#each moldInfo.noH as w}<div><b>⚠</b> {w.all ? `Laag ${w.name}: geen horizontale locks, de ${w.n} delen houden elkaar zijdelings niet vast` : `Laag ${w.name}: ${w.loose} van ${w.n} delen zonder horizontale lock`}</div>{/each}</div>
+    {/if}
     <div class="toolbar">
       {#if view !== 'master'}
         <label><input type="checkbox" bind:checked={showVorm} /> vorm</label>

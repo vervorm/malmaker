@@ -15,7 +15,7 @@ await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTime
 const rows = await page.$$eval('tbody tr', trs => trs.map(t => [...t.children].map(c=>c.textContent.trim()).join(' ') + ' | ' + (t.querySelector('.cast')?.title || '')));
 await page.fill('input[type=range]', '30'); await page.dispatchEvent('input[type=range]', 'input'); await page.waitForTimeout(800); await page.screenshot({ path: '/tmp/v3.png' });
 console.log(rows.join('\n'));
-console.log('WARN', await page.$$eval('p.warn', es=>es.map(e=>e.textContent).join(' / ')));
+console.log('WARN', await page.$$eval('.alarm', es=>es.map(e=>e.textContent).join(' / ')));
 console.log(await page.$eval('section .muted', e=>e.textContent).catch(()=>''));
 console.log(logs.join('\n'));
 await browser.close();

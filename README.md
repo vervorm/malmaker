@@ -197,3 +197,6 @@ in de app gemaakt (geen STEP-bestand nodig). Ze laden zoals een STEP-bestand (oo
 
 ## v2.0.8
 Stap 2: waarschuwing per laag zonder horizontale locks (of met delen zonder horizontale lock). Het deksel telt niet mee.
+
+## v2.0.9
+Waarschuwing "geen horizontale locks" prominent: rode balk onder de genereerknop en bovenaan in het 3D-beeld.
