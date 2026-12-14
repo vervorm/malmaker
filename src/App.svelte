@@ -8,6 +8,7 @@
   import { castAnalysis, motherMold, motherEstimate, wallInfo, DIRS } from './lib/mother.js';
   import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
   import { saveLast, loadLast } from './lib/lastfile.js';
+  import { TESTVORMEN, testvorm } from './lib/testvormen.js';
 
   const AX = ['X', 'Y', 'Z'];
   const AXC = ['#e5484d', '#30a46c', '#0090ff'];
@@ -767,6 +768,10 @@
         <input type="file" accept=".step,.stp,.stl" disabled={!ocReady} onchange={(e) => onFile(e.currentTarget.files[0])} />
         <span>{fileName ? fileName : 'Kies of sleep een STEP-bestand (STL als noodoptie)'}</span>
       </label>
+      <div class="testvormen">
+        <span>Testvorm</span>
+        {#each TESTVORMEN as t}<button class="ghost small" disabled={!ocReady || !!busy} onclick={() => onFile(testvorm(t.id))}>{t.label}</button>{/each}
+      </div>
       {#if solidList.length > 1}
         <label class="row">Lichaam
           <select value={solidIdx} onchange={(e) => selectSolid(Number(e.currentTarget.value))}>

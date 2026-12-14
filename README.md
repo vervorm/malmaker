@@ -190,3 +190,7 @@ Printplaat downloadt rechtstreeks als STL (geen zip); bij meerdere platen één 
 
 ## v2.0.6
 Printplaat: blokken niet meer 90° gedraaid (zelfde X/Y-richting als in de mal), 10 mm tussenruimte, compact en in het midden van de plaat.
+
+## v2.0.7
+Stap 1: **Testvorm**-knoppen (Kubus 100, Balk 200×80, Cilinder Ø100, Stadion 160×80, Beker conisch), alle randen R5,
+in de app gemaakt (geen STEP-bestand nodig). Ze laden zoals een STEP-bestand (ook herladen werkt).
