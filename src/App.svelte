@@ -418,6 +418,26 @@
     clearTimeout(timer);
     timer = setTimeout(() => refreshVariant(), 120);
   }
+  // ---------- variaties (Steven 14 dec): per as +0..+3 herhalingen, met de maat van de vorm ----------
+  // herhaalbare elementen per as: 1 vlak = elk vlak voegt 1 raster in; 2+ vlakken = elke ruimte tussen twee vlakken
+  function repElems(a) {
+    const ax = axes[a], ps = [...ax.planes].sort((p, q) => p.pos - q.pos);
+    if (!ps.length) return [];
+    if (ps.length < 2) return ps.map((pl) => ({ pl, L: ax.raster }));
+    return ps.slice(0, -1).map((pl, k) => ({ pl, L: ps[k + 1].pos - pl.pos }));
+  }
+  let varAxes = $derived([0, 1, 2].map((a) => {
+    const el = repElems(a);
+    if (!el.length || !axisInfo[a]) return null;
+    const cs = new Set(el.map((e) => e.pl.count));
+    return { a, step: el.reduce((t, e) => t + e.L, 0), base: axisInfo[a].max - axisInfo[a].min, cur: cs.size === 1 ? [...cs][0] : -1 };
+  }).filter(Boolean));
+  function setVariation(a, k) {
+    for (const e of repElems(a)) e.pl.count = k;
+    changed();
+  }
+  const VAR_N = [0, 1, 2, 3];
+  const vdim = (v, k) => fmt(v.base + k * v.step);
   function planOf(a, noRep = false) {
     const ax = axes[a];
     const extra = ax.extra.split(/[;, ]+/).map(Number).filter((v) => ax.extra.trim() && Number.isFinite(v));
@@ -871,6 +891,33 @@
             {/if}
           </div>
         {/each}
+        {#if varAxes.length}
+          {@const g = varAxes.slice(0, 2)}
+          {@const z = varAxes[2]}
+          <div class="card variaties">
+            <h3>Variaties</h3>
+            {#if z}
+              <div class="toggle small"><span class="vlab">{AX[z.a]}</span>{#each VAR_N as k}<button class:on={z.cur === k} onclick={() => setVariation(z.a, k)}>+{k} · {vdim(z, k)}</button>{/each}</div>
+            {/if}
+            {#if g.length === 1}
+              <div class="vgrid" style="grid-template-columns: auto repeat(4, 1fr)">
+                <span class="vlab">{AX[g[0].a]}</span>
+                {#each VAR_N as k}<button class:on={g[0].cur === k} onclick={() => setVariation(g[0].a, k)}><b>+{k}</b>{vdim(g[0], k)}</button>{/each}
+              </div>
+            {:else}
+              <div class="vgrid" style="grid-template-columns: auto repeat(4, 1fr)">
+                <span class="vlab">{AX[g[0].a]} \ {AX[g[1].a]}</span>
+                {#each VAR_N as k}<span class="vlab">+{k}</span>{/each}
+                {#each VAR_N as i}
+                  <span class="vlab">+{i}</span>
+                  {#each VAR_N as j}
+                    <button class:on={g[0].cur === i && g[1].cur === j} title={`${AX[g[0].a]} ${vdim(g[0], i)} × ${AX[g[1].a]} ${vdim(g[1], j)} mm`} onclick={() => { for (const e of repElems(g[0].a)) e.pl.count = i; setVariation(g[1].a, j); }}>{vdim(g[0], i)}×{vdim(g[1], j)}</button>
+                  {/each}
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
         <button class="ghost" onclick={exportVariant}>Variant als STEP</button>
         <button class="next" onclick={() => goStep(2)}>Volgende: malinstellingen →</button>
       </section>

@@ -136,3 +136,8 @@ label.mini input[type=number] { width: 46px; }
 .alarm div + div { margin-top: 4px; }
 .alarm b { margin-right: 4px; }
 .alarm.over { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); max-width: 70%; z-index: 5; margin: 0; font-size: 15px; pointer-events: none; }
+.variaties h3 { margin: 0 0 6px; }
+.vgrid { display: grid; gap: 4px; align-items: center; margin-top: 6px; }
+.vgrid button { padding: 5px 2px; font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.vgrid button.on { background: var(--ink, #222); color: #fff; }
+.vlab { font-size: 11px; color: var(--muted); text-align: center; white-space: nowrap; padding: 0 4px; }

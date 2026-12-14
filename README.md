@@ -200,3 +200,7 @@ Stap 2: waarschuwing per laag zonder horizontale locks (of met delen zonder hori
 
 ## v2.0.9
 Waarschuwing "geen horizontale locks" prominent: rode balk onder de genereerknop en bovenaan in het 3D-beeld.
+
+## v2.0.10
+Stap 1: kaart **Variaties**. Raster X × Y (+0..+3) met de buitenmaat van de vorm, Z als rij erboven. Eén klik zet de
+herhalingen: alle herhaalbare elementen van die as (elk vlak bij 1 vlak, elke ruimte bij 2+ vlakken) krijgen hetzelfde aantal.
