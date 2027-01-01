@@ -43,7 +43,7 @@
   const MOLD_DEFAULTS = {
     bed: 420, wall: 35, floor: 30, closed: false, lid: 25, rim: 0, pourD: 30, clearance: 0.3,
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
-    tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, fgFull: false, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
+    tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, fgFull: false, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45, ringTeeth: 4, ringKey: false,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
     motherExport: true, motherKind: 'sil', pmWall: 4, pmBase: 3, pmFlange: 20, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopiesBy: {},
@@ -70,6 +70,8 @@
   let selPlane = $state(null); // {key, kind, a, k?, pos}
   let parts = $state([]);
   let moldInfo = $state(null);
+  // in X en/of Y nergens gesneden: gesloten ringen of halve schalen
+  let ringMal = $derived([0, 1].some((a) => !axes[a].planes.length && !axes[a].extra.trim() && !(voet.on && axes[a].voet)));
   let moldStale = $state(false);
   let explode = $state(0);
   let showVorm = $state(true);
@@ -1210,6 +1212,23 @@
               <label title="De tand stopt op deze afstand van de vorm en komt nooit in de holte">Afstand tot holte (mm)<input type="number" min="3" step="0.5" bind:value={mold.tgDist} /></label>
               <label title="Speling tussen tand en groef">Speling (mm)<input type="number" step="0.05" bind:value={mold.clearance} /></label>
             </div>
+            {#if ringMal}
+              <div class="cardhead">
+                <h4>Tanden per naad</h4>
+                <div class="toggle small">
+                  {#each [1, 2, 4] as n}<button class:on={mold.ringTeeth === n} onclick={() => (mold.ringTeeth = n)}>{n}</button>{/each}
+                </div>
+              </div>
+              {#if mold.ringTeeth > 1}
+              <div class="cardhead">
+                <h4>Eén mogelijke stand</h4>
+                <div class="toggle small">
+                  <button class:on={!mold.ringKey} onclick={() => (mold.ringKey = false)}>Uit</button>
+                  <button class:on={mold.ringKey} onclick={() => (mold.ringKey = true)}>Aan</button>
+                </div>
+              </div>
+              {/if}
+            {/if}
             <div class="cardhead">
               <h4>Vloertand (horizontaal)</h4>
               <div class="toggle small">

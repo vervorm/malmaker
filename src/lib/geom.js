@@ -526,7 +526,103 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
   const inner = (P) => P.plan === 'vloer' || P.plan === 'binnen';
   const splines = [];
   const cx = (X[0] + X[X.length - 1]) / 2, cy = (Y[0] + Y[Y.length - 1]) / 2;
+  // mal die in X en/of Y nergens gesneden is (gesloten ring, of enkel doormidden): een naad loopt dan langs meerdere zijden
+  // van de mal. Dan een tand per buitenzijde i.p.v. één per paar buren (Steven 1 jan 2027).
+  const ringN = X.length === 2 || Y.length === 2 ? (opts.ringTeeth ?? 4) : 1;
   const PT = { faces: 0, tong: 0, groove: 0, cutprev: 0, apply: 0 }; let pt = Date.now(); const plap = (k) => { PT[k] += Date.now() - pt; pt = Date.now(); };
+  // buitenzijden waar een naad uitkomt; bij 2 tanden twee zijden tegenover elkaar, zo ver mogelijk uit elkaar
+  const ringSides = (axis, lo, hi, A) => {
+    const at = (a) => [[-1, lo[a] - outer.min[a]], [1, hi[a] - outer.max[a]]].filter(([, d]) => Math.abs(d) < 0.5).map(([ps]) => ({ p: a, ps, side: true }));
+    const long = X[X.length - 1] - X[0] > Y[Y.length - 1] - Y[0] + 0.01 ? [0, 1] : [1, 0];
+    const per = long.filter((a) => a !== axis).map(at);
+    const sides = ringN >= 4 ? per.flat() : per.find((l) => l.length === 2) || per.flat().slice(0, 2);
+    // één mogelijke stand: één tand per laagnaad uit het midden
+    if (opts.ringKey && axis === 2 && A.i === 0 && A.j === 0 && sides.length) sides[0].shift = true;
+    return sides;
+  };
+  // verschuiving langs de zijde: een tandbreedte, zonder de tand om de hoek of de rand van het deel te raken
+  const keyShift = (t, lo, hi, tag) => {
+    const rand = (v, v0) => (Math.abs(v - v0) < 0.5 ? Math.max(w / 2 + 2, wall - tgDist) : 0) + 3 + w / 2;
+    const mid = (lo[t] + hi[t]) / 2, up = hi[t] - rand(hi[t], outer.max[t]) - mid, dn = mid - lo[t] - rand(lo[t], outer.min[t]);
+    const d = Math.min(w, Math.max(up, dn));
+    if (d < 5) { log.push(`${tag}: te weinig plaats om een tand uit het midden te zetten`); return 0; }
+    return up >= dn ? d : -d;
+  };
+  // één tand-en-groef op een naad: p = richting waarin de tand loopt, ps = kant (±) waar hij open is
+  const place = (A, B, axis, pos, lo, hi, { p, ps, side, shift }, tag) => {
+    const o = [0, 1, 2].filter((v) => v !== axis), t = o.find((a) => a !== p);
+    if (hi[t] - lo[t] < w + 6) { log.push(`${tag}: te smal voor een tand (${r1(hi[t] - lo[t])} mm)`); return; }
+    const q = [0, 0, 0]; q[axis] = pos; q[t] = r1((lo[t] + hi[t]) / 2) + (shift ? keyShift(t, lo, hi, tag) : 0);
+    // M/F: bij lagen krijgt het onderste stuk de tand; vloer/binnen tegen wand: binnenstuk; anders tegen de klok
+    // M/F-regel (Steven): tand altijd 'rechts' (van buiten bekeken, dus tegen de klok rond het midden) en naar boven; groef volgt.
+    // Zo zijn alle hoeken en alle wanden van een ring hetzelfde blok, gedraaid.
+    let sign = 1;
+    // gesloten mal (Steven 12 dec): het dak (dekselstroken) draagt de tand, de wanden de groef
+    if (axis === 2 && opts.lidSkip && B.layer === opts.lidSkip.k) sign = -1;
+    if (axis !== 2) {
+      if (inner(A) !== inner(B)) { if (inner(B)) sign = -1; }
+      else { const c = [0, 0, 0]; c[axis] = pos; for (const a of o) c[a] = (lo[a] + hi[a]) / 2; if (side) c[p] = ps > 0 ? hi[p] : lo[p]; const tg = [-(c[1] - cy), c[0] - cx]; if (tg[axis] < -1e-6) sign = -1; }
+    }
+    const [Mp, Fp] = sign > 0 ? [A, B] : [B, A];
+    try {
+      // over de volle celdiepte in de losrichting: de groef heeft nergens een bodem
+      // tand en groef open aan het open gipsvlak (buitenkant), met ronde kop op 'tgDist' van de holte
+      const thick = p === 2 ? (ps < 0 ? floor : lid) : wall;
+      // staande naad aan een vloer (losrichting onder): de tand ligt HORIZONTAAL langs de naad (Steven 13 dec),
+      // zodat de vloer niet naar onder uit de mal valt; de siliconen rekt over tand/groef bij het lossen
+      if (p === 2 && ps < 0 && axis !== 2) {
+        // eigen instellingen voor de vloertand (Steven 13 dec): breedte (hoogte in Z), hoogte, flank, volle lengte
+        const fw = opts.fgWidth ?? w, fh = opts.fgHeight ?? h, fd = opts.fgDraft ?? tgDraft, full = !!opts.fgFull;
+        const avail = thick - tgDist;                      // ruimte tussen onderkant en 'tgDist' onder de holte
+        const mg = fh + clearance + 1;                     // vrij van de hoek (kruisende tanden)
+        const half = (hi[t] - lo[t]) / 2 - (full ? 0 : mg); // halve lengte vanaf het midden van de naad
+        const wH = Math.min(fw, avail - 3, full ? Infinity : 2 * half); // korte naad / dunne vloer: smallere tand
+        if (wH < 5) { log.push(`${tag}: te weinig plaats voor een horizontale tand`); return; }
+        const zc = outer.min[2] + 1.5 + wH / 2 + Math.max(0, (avail - 3 - wH) / 2);
+        const mid = [...q]; mid[2] = zc;
+        const nDir = [0, 0, 0]; nDir[axis] = sign;
+        const e = 0.5 * Math.tan(fd * Math.PI / 180);
+        const wTop = (ww, hh) => Math.max(1, ww - 2 * hh * Math.tan(fd * Math.PI / 180));
+        let tongue, groove;
+        if (full) {
+          // recht profiel over de volle naad (open aan beide einden)
+          tongue = spline(mid, axis, 2, t, sign, lo[t], hi[t], wH + 2 * e, wTop(wH + 2 * e, fh + 0.5), fh, 0.5);
+          groove = spline(mid, axis, 2, t, sign, lo[t], hi[t], wH + 2 * clearance, wTop(wH + 2 * clearance, fh + clearance), fh + clearance, 0.01);
+        } else {
+          const uP = [0, 0, 0]; uP[t] = 1;
+          const b0 = mid.map((v, i) => v - nDir[i] * 0.5);
+          tongue = rib2(b0, uP, nDir, half + e, wH + 2 * e, fh + 0.5, fd);
+          groove = rib2(mid.map((v, i) => v - nDir[i] * 0.01), uP, nDir, half + clearance, wH + 2 * clearance, fh + clearance + 0.01, fd);
+        }
+        tongue = tongue.intersect(M.clone())
+          .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - fh - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + fh + 1 : v))));
+        let tg = tongue;
+        for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
+        splines.push({ Mp, Fp, groove });
+        op(Mp).fuse.push(tg); if (axis !== 2) { Mp.hLocks = (Mp.hLocks || 0) + 1; Fp.hLocks = (Fp.hLocks || 0) + 1; }
+        op(Fp).cut.push(groove);
+        return;
+      }
+      const L = Math.max(w / 2 + 2, thick - tgDist);
+      const o0 = [...q]; o0[p] = ps > 0 ? outer.max[p] : outer.min[p];
+      const uDir = [0, 0, 0]; uDir[p] = -ps;              // van de buitenkant naar binnen
+      const nDir = [0, 0, 0]; nDir[axis] = sign;          // naar de buur met de groef
+      const e = 0.5 * Math.tan(tgDraft * Math.PI / 180);   // overlap 0,5 mm onder het naadvlak: breedte/lengte compenseren
+      const b0 = o0.map((v, i) => v - nDir[i] * 0.5);
+      const tongue = rib(b0, uDir, nDir, -2, L + e, w + 2 * e, h + 0.5, tgDraft).intersect(M.clone())
+        .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
+      plap('tong');
+      const groove = rib(o0.map((v, i) => v - nDir[i] * 0.01), uDir, nDir, -2, L + clearance, w + 2 * clearance, h + clearance + 0.01, tgDraft);
+      // kruisende tanden in dezelfde buurcel: de latere tand wijkt voor de groef van de eerdere
+      plap('groove');
+      let tg = tongue;
+      for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
+      plap('cutprev');
+      splines.push({ Mp, Fp, groove });
+      op(Mp).fuse.push(tg); if (axis !== 2) { Mp.hLocks = (Mp.hLocks || 0) + 1; Fp.hLocks = (Fp.hLocks || 0) + 1; }
+      op(Fp).cut.push(groove);
+    } catch (e) { log.push(`${tag}: tand mislukt (${e.message || e})`); }
+  };
   for (const A of pieces) {
     const nb = [[0, A.i + 1, A.j, A.layer, X[A.i + 1]], [1, A.i, A.j + 1, A.layer, Y[A.j + 1]], [2, A.i, A.j, A.layer + 1, Z[A.layer + 1]]];
     for (const [axis, i, j, k, pos] of nb) {
@@ -545,6 +641,10 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
         const lo = [0, 0, 0], hi = [0, 0, 0];
         for (const a of o) { lo[a] = Math.max(la[a], lb[a]); hi[a] = Math.min(ha[a], hb[a]); }
         const tag = `naad ${'xyz'[axis]}=${r1(pos)} (${A.name || A.plan}/${B.name || B.plan})`;
+        if (ringN > 1 && (axis === 2 || !(opts.lidSkip && A.layer === opts.lidSkip.k))) {
+          for (const s of ringSides(axis, lo, hi, A)) place(A, B, axis, pos, lo, hi, s, tag);
+          continue;
+        }
         // open gipsvlak op de naad? dan kan daar niets
         if ((A.pull.a === axis && A.pull.s > 0) || (B.pull.a === axis && B.pull.s < 0)) { log.push(`${tag}: valt op een open gipsvlak, geen tand`); continue; }
         const sideA = A.pull.a !== axis, sideB = B.pull.a !== axis;
@@ -563,78 +663,7 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
           }
           if (p === undefined) { log.push(`${tag}: raakt geen buitenkant, geen tand`); continue; }
         }
-        const t = o.find((a) => a !== p);
-        if (hi[t] - lo[t] < w + 6) { log.push(`${tag}: te smal voor een tand (${r1(hi[t] - lo[t])} mm)`); continue; }
-        const q = [0, 0, 0]; q[axis] = pos; q[t] = r1((lo[t] + hi[t]) / 2);
-        // M/F: bij lagen krijgt het onderste stuk de tand; vloer/binnen tegen wand: binnenstuk; anders tegen de klok
-        // M/F-regel (Steven): tand altijd 'rechts' (van buiten bekeken, dus tegen de klok rond het midden) en naar boven; groef volgt.
-        // Zo zijn alle hoeken en alle wanden van een ring hetzelfde blok, gedraaid.
-        let sign = 1;
-        // gesloten mal (Steven 12 dec): het dak (dekselstroken) draagt de tand, de wanden de groef
-        if (axis === 2 && opts.lidSkip && B.layer === opts.lidSkip.k) sign = -1;
-        if (axis !== 2) {
-          if (inner(A) !== inner(B)) { if (inner(B)) sign = -1; }
-          else { const c = [0, 0, 0]; c[axis] = pos; for (const a of o) c[a] = (lo[a] + hi[a]) / 2; const tg = [-(c[1] - cy), c[0] - cx]; if (tg[axis] < -1e-6) sign = -1; }
-        }
-        const [Mp, Fp] = sign > 0 ? [A, B] : [B, A];
-        try {
-          // over de volle celdiepte in de losrichting: de groef heeft nergens een bodem
-          // tand en groef open aan het open gipsvlak (buitenkant), met ronde kop op 'tgDist' van de holte
-          const thick = p === 2 ? (ps < 0 ? floor : lid) : wall;
-          // staande naad aan een vloer (losrichting onder): de tand ligt HORIZONTAAL langs de naad (Steven 13 dec),
-          // zodat de vloer niet naar onder uit de mal valt; de siliconen rekt over tand/groef bij het lossen
-          if (p === 2 && ps < 0 && axis !== 2) {
-            // eigen instellingen voor de vloertand (Steven 13 dec): breedte (hoogte in Z), hoogte, flank, volle lengte
-            const fw = opts.fgWidth ?? w, fh = opts.fgHeight ?? h, fd = opts.fgDraft ?? tgDraft, full = !!opts.fgFull;
-            const avail = thick - tgDist;                      // ruimte tussen onderkant en 'tgDist' onder de holte
-            const mg = fh + clearance + 1;                     // vrij van de hoek (kruisende tanden)
-            const half = (hi[t] - lo[t]) / 2 - (full ? 0 : mg); // halve lengte vanaf het midden van de naad
-            const wH = Math.min(fw, avail - 3, full ? Infinity : 2 * half); // korte naad / dunne vloer: smallere tand
-            if (wH < 5) { log.push(`${tag}: te weinig plaats voor een horizontale tand`); continue; }
-            const zc = outer.min[2] + 1.5 + wH / 2 + Math.max(0, (avail - 3 - wH) / 2);
-            const mid = [...q]; mid[2] = zc;
-            const nDir = [0, 0, 0]; nDir[axis] = sign;
-            const e = 0.5 * Math.tan(fd * Math.PI / 180);
-            const wTop = (ww, hh) => Math.max(1, ww - 2 * hh * Math.tan(fd * Math.PI / 180));
-            let tongue, groove;
-            if (full) {
-              // recht profiel over de volle naad (open aan beide einden)
-              tongue = spline(mid, axis, 2, t, sign, lo[t], hi[t], wH + 2 * e, wTop(wH + 2 * e, fh + 0.5), fh, 0.5);
-              groove = spline(mid, axis, 2, t, sign, lo[t], hi[t], wH + 2 * clearance, wTop(wH + 2 * clearance, fh + clearance), fh + clearance, 0.01);
-            } else {
-              const uP = [0, 0, 0]; uP[t] = 1;
-              const b0 = mid.map((v, i) => v - nDir[i] * 0.5);
-              tongue = rib2(b0, uP, nDir, half + e, wH + 2 * e, fh + 0.5, fd);
-              groove = rib2(mid.map((v, i) => v - nDir[i] * 0.01), uP, nDir, half + clearance, wH + 2 * clearance, fh + clearance + 0.01, fd);
-            }
-            tongue = tongue.intersect(M.clone())
-              .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - fh - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + fh + 1 : v))));
-            let tg = tongue;
-            for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
-            splines.push({ Mp, Fp, groove });
-            op(Mp).fuse.push(tg); if (axis !== 2) { Mp.hLocks = (Mp.hLocks || 0) + 1; Fp.hLocks = (Fp.hLocks || 0) + 1; }
-            op(Fp).cut.push(groove);
-            continue;
-          }
-          const L = Math.max(w / 2 + 2, thick - tgDist);
-          const o0 = [...q]; o0[p] = ps > 0 ? outer.max[p] : outer.min[p];
-          const uDir = [0, 0, 0]; uDir[p] = -ps;              // van de buitenkant naar binnen
-          const nDir = [0, 0, 0]; nDir[axis] = sign;          // naar de buur met de groef
-          const e = 0.5 * Math.tan(tgDraft * Math.PI / 180);   // overlap 0,5 mm onder het naadvlak: breedte/lengte compenseren
-          const b0 = o0.map((v, i) => v - nDir[i] * 0.5);
-          const tongue = rib(b0, uDir, nDir, -2, L + e, w + 2 * e, h + 0.5, tgDraft).intersect(M.clone())
-            .intersect(makeBox(Mp.cell[0].map((v, a) => (a === axis ? v - h - 1 : v)), Mp.cell[1].map((v, a) => (a === axis ? v + h + 1 : v))));
-          plap('tong');
-          const groove = rib(o0.map((v, i) => v - nDir[i] * 0.01), uDir, nDir, -2, L + clearance, w + 2 * clearance, h + clearance + 0.01, tgDraft);
-          // kruisende tanden in dezelfde buurcel: de latere tand wijkt voor de groef van de eerdere
-          plap('groove');
-          let tg = tongue;
-          for (const prev of splines) if (prev.Fp === Fp && prev.Mp !== Mp) { try { tg = tg.cut(prev.groove.clone()); } catch {} }
-          plap('cutprev');
-          splines.push({ Mp, Fp, groove });
-          op(Mp).fuse.push(tg); if (axis !== 2) { Mp.hLocks = (Mp.hLocks || 0) + 1; Fp.hLocks = (Fp.hLocks || 0) + 1; }
-          op(Fp).cut.push(groove);
-        } catch (e) { log.push(`${tag}: tand mislukt (${e.message || e})`); }
+        place(A, B, axis, pos, lo, hi, { p, ps }, tag);
       }
     }
   }

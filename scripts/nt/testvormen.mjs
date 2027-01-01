@@ -14,4 +14,10 @@ export const TESTVORMEN = [
       try { return s.fillet(5, (e) => e.ofCurveType('CIRCLE')); } catch { return s; }
     },
   },
+  {
+    // buik op z = 50 (Ø100), hals op z = 100 (Ø40)
+    id: 'vaas', label: 'Vaas',
+    make: () => draw([0, 0]).hLineTo(30).smoothSplineTo([50, 50], { startTangent: [1, 1], endTangent: [0, 1] }).smoothSplineTo([20, 100], { startTangent: [0, 1], endTangent: [0, 1] })
+      .smoothSplineTo([30, 120], { startTangent: [0, 1], endTangent: [1, 1] }).hLineTo(0).close().sketchOnPlane('XZ').revolve([0, 0, 1]),
+  },
 ];
