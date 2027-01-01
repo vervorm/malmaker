@@ -240,6 +240,7 @@
       if (!solids.length) throw new Error('geen volumelichaam (solid) gevonden in het bestand');
       fileName = file.name.replace(/\.[^.]+$/, '');
       basis = null; rondModus = false;
+      if (!restore) mold.rim = 0; // nieuw bestand: gietrand altijd terug op 0 (Steven 1 jan 2027); herladen houdt de eigen keuze
       solidList = solids.map((s, i) => {
         const b = G.bounds(s);
         const d = [0, 1, 2].map((a) => Math.round((b.max[a] - b.min[a]) * 10) / 10);

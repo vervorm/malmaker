@@ -62,6 +62,10 @@ await page.evaluate(() => { const st = JSON.parse(localStorage['malmaker:v1']); 
 await page.reload(); await klaar(); assert.equal(await rand(), '0');
 await stap(2); await page.fill('label:has-text("Gietrand") input', '10'); await page.waitForTimeout(300);
 await page.reload(); await klaar(); await page.waitForTimeout(500); assert.equal(await page.inputValue('label:has-text("Gietrand") input'), '10');
+// bestand laden en Begin opnieuw zetten de gietrand altijd op 0
+await stap(1); await open(); assert.equal(await rand(), '0');
+await stap(2); await page.fill('label:has-text("Gietrand") input', '10'); await page.waitForTimeout(300);
+await klik('Begin opnieuw'); await klik('Kubus'); assert.equal(await rand(), '0');
 // maldelen zonder enkel snijvlak mag niet vastlopen
 await stap(2); await page.click('.topact button.primary'); await klaar(); console.log('zonder snijvlak:', await page.$$eval('tbody tr', (t) => t.length), 'delen', await page.$$eval('.err', (e) => e.map((q) => q.textContent)));
 }
