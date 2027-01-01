@@ -17,6 +17,11 @@ doormidden → stadionvorm).
 
 1. **Vorm:** kies een STEP-bestand (STL als noodoptie). Bevat het bestand meerdere
    lichamen, kies er één.
+   - Of vertrek van een **basisvorm** (kubus, cilinder, beker): scherp van zichzelf, met instelbare maten.
+     Met *Randen afronden* klik je een rand aan, of een vlak voor alle randen ervan; nog eens klikken maakt
+     ze weer scherp. Elke straal staat als regel in de lijst en is daar aan te passen. Een stadion is een
+     kubus met de vier staande randen op bijna de halve breedte. Snijvlakken en herhalingen blijven staan
+     als je een maat of afronding wijzigt.
 2. **Snijvlakken en herhaling** per as X / Y / Z:
    - De app zoekt zelf de *rechte zones*: stukken waar de wand loodrecht op het vlak
      staat (de doorsnede blijft gelijk). Bij een afgeronde kubus is dat alles tussen de R5-raaklijnen.
@@ -74,6 +79,7 @@ doormidden → stadionvorm).
 ## Bestanden
 
 - `src/lib/geom.js` – rekenkern (analyse, verlengen, maldelen, locks, unieke stukken)
+- `src/lib/basisvormen.js` – instelbare basisvormen met randafrondingen
 - `src/lib/viewer.js` – 3D-weergave (three.js)
 - `src/App.svelte` – interface
 - `voorbeelden/` – testvormen (afgeronde kubus, cilinder)

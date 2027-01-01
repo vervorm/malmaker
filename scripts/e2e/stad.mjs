@@ -7,7 +7,7 @@ const logs = []; page.on('pageerror', e => logs.push('PAGEERR ' + e.message));
 await page.goto('http://localhost:4173/?debug');
 await page.evaluate(() => localStorage.clear()); await page.reload();
 await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
-await page.click('.testvormen button:has-text("Stadion")');
+await page.setInputFiles('input[type=file] >> nth=0', 'voorbeelden/stadion-160x80x60-R5.step');
 await page.waitForSelector('.axis', { timeout: 60000 }); await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 60000 });
 await page.setInputFiles('input[accept=".json"]', process.argv[2] || '/tmp/stad.json'); await page.waitForTimeout(1500);
 await page.click('.steps button >> nth=1'); await page.click('.topact button.primary');
