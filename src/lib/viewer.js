@@ -284,7 +284,12 @@ export class Viewer {
   }
   setExplode(f) {
     for (const g of this.pieces) { const d = g.userData.dir; g.position.set(d[0] * f, d[1] * f, d[2] * f); }
+    this.explode = f; this._explodeMother();
     if (this.sec) this._applySection();
+  }
+  // printmal: delen met 'off' schuiven uiteen in hun losrichting (0 = gesloten mal)
+  _explodeMother() {
+    for (const g of this.motherItems || []) { const { pos = [0, 0, 0], off } = g.userData; if (off) g.position.set(...pos.map((v, k) => v + off[k] * (this.explode || 0))); }
   }
   highlight(uid) {
     for (const g of this.pieces) {
@@ -347,6 +352,7 @@ export class Viewer {
       this.motherGroup.add(g);
       this.motherItems.push(g);
     }
+    this._explodeMother();
     if (this.sec) this._applySection();
   }
   _label(text, at, w = 120) {

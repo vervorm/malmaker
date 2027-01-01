@@ -1,6 +1,6 @@
 import { zipSync } from 'fflate';
 import { partsList, bounds } from './geom.js';
-import { castAnalysis, motherMold, printMold, DIRS } from './mother.js';
+import { castAnalysis, motherMold, printMoldParts, DIRS } from './mother.js';
 import { meshSTL } from './pattern.js';
 
 const bytes = async (blob) => new Uint8Array(await blob.arrayBuffer());
@@ -14,13 +14,9 @@ export async function exportZip({ pieces, variant, name, params, mother = null }
     files[`step/${p.uid}.step`] = await bytes(p.shape.blobSTEP());
     let extra = ['', ''];
     if (mother?.kind === 'print' && p.type === 'mal') {
-      const cached = mother.rows?.find((q) => q.uid === p.uid);
-      const dir = cached ? cached.dir : DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s);
-      const mm = cached?.mm?.kind === 'print' ? cached.mm : printMold(p.shape, p.plain, dir, p.cell, mother.print || {});
-      const stl = (sh) => bytes(sh.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
-      files[`printmal/${p.uid}-bodem.stl`] = await stl(mm.bottom);
-      for (const w of mm.walls) files[`printmal/${p.uid}-wand${w.name.replace('−', '-')}.stl`] = await stl(w.shape);
-      extra = [dir.label, ''];
+      const mm = mother.rows.find((q) => q.uid === p.uid).mm;
+      for (const [n, sh] of printMoldParts(mm)) files[`printmal/${p.uid}-${n}.stl`] = await bytes(sh.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
+      extra = [mm.dir.label, ''];
     } else if (mother && p.type === 'mal') {
       const cached = mother.rows?.find((q) => q.uid === p.uid);
       const r = cached ? { best: cached.dir } : { best: { ...DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s), vol: 0 } };
