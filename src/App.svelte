@@ -258,6 +258,47 @@
     else if (L.step === 2) goStep(2);
   }
 
+  // ---------- begin opnieuw (Steven 1 jan 2027): alles leeg; terug te halen tot er een nieuwe vorm is ----------
+  let vorige = null;
+  let kanTerug = $state(false);
+  async function beginOpnieuw() {
+    if (!hasBase || busy) return;
+    busy = 'Leegmaken…';
+    await saveLast({}); // wachten tot alles wat nog bewaard moest worden er staat
+    vorige = { store: readStore(), last: await loadLast(), mold: $state.snapshot(mold), basisPer: { ...basisPer }, patterns, activePat, patFaces };
+    if (picking) cancelPick();
+    clearTimeout(timer);
+    // bewaarde snijvlakken van deze vorm en van de basisvormen vergeten, die van andere bestanden blijven
+    const st = readStore(), weg = [fileName, ...BASISVORMEN.map((v) => v.id)];
+    for (const k of Object.keys(st.vormen || {})) if (weg.some((n) => k.startsWith(n + '|'))) delete st.vormen[k];
+    writeStore(st);
+    shapeKey = '';
+    for (const k of Object.keys(basisPer)) delete basisPer[k];
+    clearMold();
+    saveLast({ name: null, data: null, basis: null, solid: null, mold: false, step: 1 });
+    hasBase = false; base = variant = body = null; solids = []; solidList = []; solidIdx = -1;
+    fileName = ''; basis = null; rondModus = false; rondR = 5;
+    suggestions = [[], [], []]; axisInfo = [null, null, null]; axes = [0, 1, 2].map(() => newAxis());
+    voet = { ...VOET_DEFAULTS }; voetFout = ''; mold = { ...MOLD_DEFAULTS };
+    variantInfo = null; vormBB = null; moldOuter = null; gapWarn = {}; selPlane = null;
+    patterns = []; activePat = null; hiddenUids = []; hiddenRoles = []; masterRows = [];
+    secAxis = null; secT = 50; secFlip = false; explode = 0; showVorm = true; showMold = false; step = 1;
+    error = restoredMsg = pickMsg = wallMsg = plateMsg = '';
+    viewer.setVorm(null); viewer.setPlanes([], null); viewer.setZones([], null); viewer.setRanden(null);
+    kanTerug = true; busy = '';
+  }
+  async function haalTerug() {
+    if (!vorige || hasBase || busy) return;
+    const v = vorige;
+    vorige = null; kanTerug = false;
+    writeStore(v.store);
+    mold = v.mold; Object.assign(basisPer, v.basisPer);
+    patterns = v.patterns; activePat = v.activePat;
+    await saveLast(v.last);
+    await restoreLast();
+    if (moldInfo) { patFaces = v.patFaces; showFaceMarks(); }
+  }
+
   // ---------- basisvormen (Steven 1 jan 2027): scherp, maten instelbaar, randen aanklikken om af te ronden ----------
   let basis = $state(null);       // { id, maten, rand } of null bij een eigen bestand
   let rondModus = $state(false);  // randen aanklikken
@@ -910,6 +951,8 @@
     <header>
       <h1>Malmaker</h1>
       <p>Van STEP-vorm naar modulaire gipsmaldelen <span class="ver">{__APP_VERSION__}</span></p>
+      {#if hasBase}<button class="ghost small" disabled={!!busy} onclick={beginOpnieuw}>Begin opnieuw</button>
+      {:else if kanTerug}<button class="ghost small" disabled={!!busy} onclick={haalTerug}>Haal terug</button>{/if}
     </header>
 
     <nav class="steps">
@@ -934,7 +977,7 @@
     <section>
       <h2>Vorm</h2>
       <label class="drop" ondragover={(e) => e.preventDefault()} ondrop={onDrop}>
-        <input type="file" accept=".step,.stp,.stl" disabled={!ocReady} onchange={(e) => onFile(e.currentTarget.files[0])} />
+        <input type="file" accept=".step,.stp,.stl" disabled={!ocReady} onchange={(e) => { onFile(e.currentTarget.files[0]); e.currentTarget.value = ''; }} />
         <span>{fileName && !basis ? fileName : 'Kies of sleep een STEP-bestand (STL als noodoptie)'}</span>
       </label>
       <div class="toggle basisvormen">

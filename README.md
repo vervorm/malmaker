@@ -90,6 +90,7 @@ doormidden → stadionvorm).
 - Alles wordt automatisch onthouden in de browser. Malinstellingen (wand, vloer, tand, gietgat, …) gelden voor elke vorm; snijvlakken, herhalingen, naden en gietgatpositie worden per vorm bewaard (bestandsnaam + afmetingen). Open je dezelfde STEP opnieuw, dan staan ze terug.
 - **Bewaar…** schrijft alles naar `<naam>.malmaker.json`; **Laad…** leest zo'n bestand terug, of de `instellingen.json` uit een export-zip.
 - **standaard** (bij 3 · Mal) zet de malinstellingen terug; **opnieuw** (bij 2) vergeet de bewaarde snijvlakken voor deze vorm.
+- **Begin opnieuw** (bovenaan) maakt alles leeg: vorm, snijvlakken, voet, patronen en malinstellingen. Bewaarde snijvlakken van andere bestanden blijven. **Haal terug** maakt dat ongedaan, tot je een nieuwe vorm kiest of de pagina herlaadt.
 - Het geheugen hoort bij de browser én bij de plek van malmaker.html: verplaats je het bestand, dan begin je leeg (gebruik dan Bewaar/Laad).
 
 ## Vlak aanklikken
