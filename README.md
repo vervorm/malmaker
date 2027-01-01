@@ -133,7 +133,7 @@ De rechte zones (zone kiezen, zoneband in 3D, uitlijning/naadverschuiving) zijn 
 
 ## Moedermal: bodem + 2 kaderhelften
 Per uniek gipsdeel 3 printdelen: `bodem-met-master` en 2× dezelfde `kaderhelft` (naad in het midden, helft B = helft A 180° gedraaid).
-Stap 3 toont de lijst met maldelen; per deel "per mal" = aantal masters in één siliconen mal (raster, siliconen dikte ertussen). Parameters (stap 3):, Siliconen dikte (10), Bodem (2), Wand kader (2), Flens (25), Ribben (1), Rib hoogte (1), Speling rib (0.2).
+Tab 4 toont de lijst met maldelen; per deel "per mal" = aantal masters in één siliconen mal (raster, siliconen dikte ertussen). Parameters (tab 4): Siliconen dikte (10), Bodem (2), Wand kader (2), Flens (25), Ribben (1), Rib hoogte (1), Speling rib (0.2).
 Afdichtribben: driehoek 45°, gelijk verdeeld over de flens (ring op de bodem, ribben/groeven op de naad). Groef = rib + speling loodrecht op de flanken. Rib hoogte wordt begrensd door bodem en wand.
 Binnenmaat kader = master + 2× siliconen; buitenmaat = binnenmaat + 2× (wand + flens); kaderhoogte = master + siliconen.
 
@@ -141,7 +141,7 @@ Binnenmaat kader = master + 2× siliconen; buitenmaat = binnenmaat + 2× (wand +
 Bestaat de ondervloer enkel uit delen met 3M+1F (vloer gesneden door snijvlakken), dan voegt de app `onder-vloer-4M` toe: één vloerstuk met 4 tanden voor de mal zonder herhaling (binnenste naden weg, alleen de buitenste naden per as). Het staat niet in de 3D-mal maar wel in stuklijst, moedermallen en export.
 
 ## Siliconen
-In stap 3 rekent de kolom ml live mee met "per mal" en de moedermal-instellingen (schatting uit de bounding box, gelijk aan de berekende waarde voor rechthoekige delen); onderaan het totaal.
+In tab 4 rekent de kolom ml live mee met "per mal" en de moedermal-instellingen (schatting uit de bounding box, gelijk aan de berekende waarde voor rechthoekige delen); onderaan het totaal.
 
 ## Online (GitHub Pages)
 https://vervorm.github.io/malmaker/ wordt bij elke push naar main automatisch gebouwd (.github/workflows/pages.yml).
@@ -161,7 +161,7 @@ Het laatste vormbestand wordt in de browser bewaard (IndexedDB). Bij herladen le
 
 ## Siliconenhoogte en maten (v1.5.0)
 - De verhoging voor de patroonplaat telt mee in de hoogte: kader en siliconen gaan zo hoog dat er overal 'Siliconen dikte' boven het hoogste punt van de master zit (ook in de ml-schatting).
-- Stap 3 toont maatlijnen (toggle "maten"): gipsdeel B/D/H, kader buiten/binnen/hoogte, siliconenblok B/D/H + siliconen dikte, patroonplaat B/D/dikte.
+- Tab 4 toont maatlijnen (toggle "maten"): gipsdeel B/D/H, kader buiten/binnen/hoogte, siliconenblok B/D/H + siliconen dikte, patroonplaat B/D/dikte.
 
 ## In de Claude app
 De gewone build (`npm run build`, map `dist/`) staat ook als artifact in de Claude app. Downloads lopen daar via de downloads-capability van het artifact (bevestiging per bestand); buiten Claude gewoon via de browser.
@@ -208,7 +208,7 @@ Stap 1: kaart **Variaties**. Raster X × Y (+0..+3) met de buitenmaat van de vor
 herhalingen: alle herhaalbare elementen van die as (elk vlak bij 1 vlak, elke ruimte bij 2+ vlakken) krijgen hetzelfde aantal.
 
 ## v2.3.0
-Stap 3: keuze **Siliconen / Printmal**. Printmal = gips rechtstreeks in een geprinte mal, opgebouwd zoals het siliconenkader:
+Tab 4: keuze **Siliconen / Printmal**. Printmal = gips rechtstreeks in een geprinte mal, opgebouwd zoals het siliconenkader:
 - **bodem**: vlakke plaat met de kern/holtevorm, driehoekrib rondom;
 - **kader** met onderflens en staande naadflenzen (klemranden, rib/groef). Zonder tanden opzij: 2 gelijke L-helften met de
   naad over de diagonaal. Met tanden opzij: 4 wanden, elk los loodrecht op zijn zijde;
@@ -220,7 +220,7 @@ Controle: `node scripts/nt/printmal-check.mjs` (botsing bij lossen, overlap en l
 (v2.2.0 was een eerste versie zonder klemranden, niet printbaar.)
 
 ## v2.3.1
-Stap 3, printmal: de mal staat standaard gesloten in beeld; schuif **uiteen** toont hoe de delen lossen (wanden opzij).
+Tab 4, printmal: de mal staat standaard gesloten in beeld; schuif **uiteen** toont hoe de delen lossen (wanden opzij).
 Controle dat de delen aansluiten: `node scripts/nt/printmal-dicht.mjs` (precies 2 holtes: gietholte en kern-/buitenlucht, geen doorgang).
 
 ## v2.4.0
