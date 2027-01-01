@@ -4,7 +4,7 @@
 // recht omhoog uit de siliconen. Alles wat boven gipsmateriaal zit en onder het gipsvlak,
 // is siliconen die moet buigen: een ondersnijding.
 // We meten dat per richting met een raster van kolommen over de projectie van het deel.
-import { makeBox, makeCylinder, measureArea, measureDistanceBetween, drawRectangle, draw } from 'replicad';
+import { makeBox, makeCylinder, measureArea, measureVolume, measureDistanceBetween, drawRectangle, draw } from 'replicad';
 
 export const DIRS = [
   { a: 0, s: 1, label: '+X' }, { a: 0, s: -1, label: '−X' },
@@ -285,7 +285,8 @@ export function motherMold(shape, dir, opts = {}) {
 // naadflenzen (klemranden) met driehoekribben. Niets rekt, dus elk printdeel moet vrij weg kunnen:
 //  - geen tanden opzij: 2 gelijke L-helften, naad over de diagonaal, lossen schuin naar buiten;
 //  - wel tanden opzij: 4 wanden, elk loodrecht op zijn eigen zijde;
-//  - groef in het open gipsvlak: een brug over de rand, die recht omhoog gaat.
+//  - kern die niet met de bodem weg kan (gesloten ring, afschuining): vast aan de zijwand waar hij wel mee weg kan.
+// Het open gipsvlak is altijd een zijde zonder tanden of groeven.
 const voidShape = (s) => { try { return !s.faces.length; } catch { return true; } };
 const solidsOf = (s) => (voidShape(s) ? [] : s.solids || [s]);
 
@@ -308,16 +309,46 @@ export function lockFeatures(shape, plain) {
   return out;
 }
 
-// Open zijde voor de printmal: de vorm zelf mag nergens vastzitten (niets rekt), geen tand in het
-// open gipsvlak, liefst ook geen groef, en anders de losrichting van de siliconen mal.
+const volOf = (s) => { try { return voidShape(s) ? 0 : measureVolume(s); } catch { return 0; } };
+const opp = (p, q) => p.a === q.a && p.s === -q.s;
+
+// Kernstukken (wat binnen de buitenmaat van het deel vrij is) die met een zijwand mee weg gaan, omdat ze niet
+// met de bodem los kunnen: [{ solid, dir }]. null als er een stuk is dat nergens recht weg kan.
+function sideCores(cores, shape, open) {
+  const [mn, mx] = shape.boundingBox.bounds;
+  const vrij = (c, d) => [0.01, 0.1, 0.4, 0.8].every((k) => {
+    const t = [0, 0, 0]; t[d.a] = d.s * k * (mx[d.a] - mn[d.a]);
+    return volOf(c.clone().translate(t).intersect(shape.clone())) < 5;
+  });
+  const bodem = DIRS.find((q) => opp(q, open)), zij = DIRS.filter((q) => q.a !== open.a), out = [];
+  for (const c of cores) {
+    if (vrij(c, bodem)) continue;
+    const dir = zij.find((q) => vrij(c, q));
+    if (!dir) return null;
+    out.push({ solid: c, dir });
+  }
+  return out;
+}
+
+// Open zijde voor de printmal. Dat vlak wordt afgestreken: er mag dus nooit een tand of groef in zitten.
+// Niets rekt, dus de vorm zelf mag nergens vastzitten. Liefst gaat de hele kern met de bodem mee (en dan de
+// losrichting van de siliconen mal); kan dat niet, dan ligt het deel op zijn kant en neemt een zijwand de kern mee.
 export function printDir(shape, plain, pull, feats = lockFeatures(shape, plain)) {
   const an = castAnalysis(plain.mesh({ tolerance: 0.15, angularTolerance: 0.25 }));
   const [mn, mx] = plain.boundingBox.bounds;
-  const score = (d) => (d.vol > 200 ? 1e7 + d.vol : 0)
-    + feats.filter((f) => f.a === d.a && f.s === d.s).reduce((t, f) => t + (f.kind === 'M' ? 1e5 : 1e3), 0)
+  const locks = (d) => feats.filter((f) => f.a === d.a && f.s === d.s).length;
+  const score = (d) => (d.vol > 200 ? 1e7 + d.vol : 0) + locks(d) * 1e5
     + (pull && d.a === pull.a && d.s === pull.s ? 0 : 10) + (mx[d.a] - mn[d.a]) * 0.01;
-  const d = [...an.dirs].sort((x, y) => score(x) - score(y))[0];
-  return { ...DIRS.find((q) => q.a === d.a && q.s === d.s), vol: d.vol, ok: d.vol <= 200 && !feats.some((f) => f.kind === 'M' && f.a === d.a && f.s === d.s) };
+  const dirs = [...an.dirs].sort((x, y) => score(x) - score(y));
+  const pick = (d, ok, side = []) => ({ ...DIRS.find((q) => q.a === d.a && q.s === d.s), vol: d.vol, ok, side });
+  if (dirs[0].vol <= 200 && !locks(dirs[0])) return pick(dirs[0], true);
+  const cores = solidsOf(makeBox(mn, mx).cut(plain.clone())).filter((c) => volOf(c) > 1);
+  // laagste mal eerst
+  for (const d of dirs.filter((q) => !locks(q)).sort((x, y) => (mx[x.a] - mn[x.a]) - (mx[y.a] - mn[y.a]) || score(x) - score(y))) {
+    const side = sideCores(cores, shape, d);
+    if (side) return pick(d, true, side);
+  }
+  return pick([...dirs].sort((x, y) => x.vol - y.vol)[0], false); // niet losbaar: de stand met de minste ondersnijding
 }
 
 export function printMold(shape, plain, pull, opts = {}) {
@@ -345,7 +376,10 @@ export function printMold(shape, plain, pull, opts = {}) {
 
   // bodem: plaat + alles wat binnen de buitenmaat van het deel vrij is (kern, holtevorm)
   let bottom = box(ox0 - fl, oy0 - fl, 0, ox1 + fl, oy1 + fl, bt);
-  const core = inside().cut(body.clone());
+  // kernstukken die met een zijwand mee gaan, in de stand van de mal
+  const side = dir.side.map(({ solid, dir: d }) => { const e = [0, 0, 0]; e[d.a] = d.s; return { n: turn(e).map(Math.round), solid: flip(solid).translate(t) }; });
+  let core = inside().cut(body.clone());
+  for (const c of side) core = core.cut(c.solid.clone());
   if (!voidShape(core)) bottom = bottom.fuse(core);
   for (const f of at('F', [0, 0, -1])) bottom = bottom.fuse(f.solid.clone());
   for (const f of at('M', [0, 0, -1])) bottom = bottom.cut(f.solid.clone());
@@ -358,7 +392,7 @@ export function printMold(shape, plain, pull, opts = {}) {
 
   // kader
   const sides = [[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0]];
-  const four = sides.some((n) => at('M', n).length || at('F', n).length);
+  const four = sides.some((n) => at('M', n).length || at('F', n).length) || side.length > 0;
   const corners = [[1, 1, ox1, oy1], [-1, 1, ox0, oy1], [-1, -1, ox0, oy0], [1, -1, ox1, oy0]];
   const q = Math.SQRT1_2, used = four ? [0, 1, 2, 3] : [0, 2];
   let frame = box(ox0, oy0, bt, ox1, oy1, top).fuse(box(ox0 - fl, oy0 - fl, bt, ox1 + fl, oy1 + fl, bt + ft));
@@ -387,30 +421,37 @@ export function printMold(shape, plain, pull, opts = {}) {
     const poly = four ? [C[from], far(from), far(to), C[to]] : [C[from], far(from), ...mid.map(far), far(to), C[to]];
     let w = frame.clone().intersect(prism(poly, -1, top + 1));
     for (const s of sides) if (four && s[0] === n[0] && s[1] === n[1]) for (const f of at('F', s)) w = w.fuse(f.solid.clone());
+    const kern = four ? side.filter((c) => c.n[0] === n[0] && c.n[1] === n[1]) : [];
+    for (const c of kern) w = w.fuse(c.solid.clone());
     for (const r of ribAt) w = w.fuse(rib(from, r, rh).intersect(frame.clone())).cut(rib(to, r, gh));
     const l = Math.hypot(...n);
-    walls.push({ name, n: n.map((v) => v / l), shape: w });
+    walls.push({ name, n: n.map((v) => v / l), shape: w, plat: kern.some((c) => overhang(c.solid)) });
   }
-  // brug(gen): groef in het open gipsvlak
-  const bridges = at('F', [0, 0, 1]).map((f) => {
-    const [a, b] = f.solid.boundingBox.bounds, m = 4, th = Math.max(5, wt), g = 0.2, hook = Math.min(12, (top - bt) / 2);
-    const gap = [cx - b[0], cy - b[1], cx + a[0], cy + a[1]], k = gap.indexOf(Math.min(...gap)); // zijde waar de groef uitkomt
-    const lo = [a[0] - m, a[1] - m], hi = [b[0] + m, b[1] + m], h0 = [...lo], h1 = [...hi];
-    if (k === 0) { hi[0] = h1[0] = ox1 + g + wt; h0[0] = ox1 + g; }
-    if (k === 1) { hi[1] = h1[1] = oy1 + g + wt; h0[1] = oy1 + g; }
-    if (k === 2) { lo[0] = h0[0] = ox0 - g - wt; h1[0] = ox0 - g; }
-    if (k === 3) { lo[1] = h0[1] = oy0 - g - wt; h1[1] = oy0 - g; }
-    return box(lo[0], lo[1], top, hi[0], hi[1], top + th).fuse(box(h0[0], h0[1], top - hook, h1[0], h1[1], top)).fuse(f.solid.clone());
-  });
-  return { kind: 'print', dir, gips, bottom, walls, bridges, four, size: [ox1 - ox0 + 2 * fl, oy1 - oy0 + 2 * fl, top], base: bt };
+  return { kind: 'print', dir, gips, bottom, walls, four, size: [ox1 - ox0 + 2 * fl, oy1 - oy0 + 2 * fl, top], base: bt };
 }
 
-// printdelen met naam, in printstand (bodem en kader rechtop op de flens, brug omgekeerd)
+// heeft een kernstuk aan een staande wand vlakken die steiler dan 45° overhangen? (het eindvlak tegen de wand telt niet)
+function overhang(solid) {
+  const { vertices: V, triangles: T } = solid.mesh({ tolerance: 0.2, angularTolerance: 0.3 });
+  const P = (i) => [V[3 * i], V[3 * i + 1], V[3 * i + 2]];
+  for (let k = 0; k < T.length; k += 3) {
+    const [a, b, c] = [P(T[k]), P(T[k + 1]), P(T[k + 2])], u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]);
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n);
+    if (l > 1 && n[2] / l < -0.75) return true;
+  }
+  return false;
+}
+
+// printdelen met naam, in printstand: bodem en kader rechtop op de flens; een wand met een liggende kern
+// op zijn rug (op de flensranden), zodat de kern recht omhoog staat.
 export function printMoldParts(mm) {
   const r = [['bodem', mm.bottom.clone()]];
-  const down = (s) => s.clone().translate([0, 0, -mm.base]);
-  if (mm.four) for (const w of mm.walls) r.push([`wand${w.name}`, down(w.shape)]);
-  else r.push(['kaderhelft-x2', down(mm.walls[0].shape)]);
-  mm.bridges.forEach((b, i) => { const f = b.clone().rotate(180, [0, 0, 0], [1, 0, 0]); r.push([`brug${mm.bridges.length > 1 ? '-' + (i + 1) : ''}`, f.translate([0, 0, -f.boundingBox.bounds[0][2]])]); });
+  const down = (w) => {
+    let s = w.shape.clone();
+    if (w.plat) s = w.n[0] ? s.rotate(w.n[0] > 0 ? 90 : -90, [0, 0, 0], [0, 1, 0]) : s.rotate(w.n[1] > 0 ? -90 : 90, [0, 0, 0], [1, 0, 0]);
+    return s.translate([0, 0, -s.boundingBox.bounds[0][2]]);
+  };
+  if (mm.four) for (const w of mm.walls) r.push([`wand${w.name}`, down(w)]);
+  else r.push(['kaderhelft-x2', down(mm.walls[0])]);
   return r;
 }
