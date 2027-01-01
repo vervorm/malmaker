@@ -241,3 +241,7 @@ Stap 1: kaart **Voet** (Geen / Ring): hoogte, breedte onderaan, afstand tot rand
 ## v2.5.0
 Stap 1: **basisvormen** in plaats van testvormen. Kubus en cilinder (Ø onder en Ø boven, dus ook conisch), scherp en met
 instelbare maten; randen of vlakken aanklikken om af te ronden.
+
+## v2.5.1
+Kaart **Voet**: toggle **Naden door voet** (Aan / Uit, standaard Aan). Uit = geen verplichte X/Y-naden door het standvlak, zodat een
+cilinder met voet uit gesloten ringen kan bestaan (printmal). Wordt mee bewaard met de instellingen.

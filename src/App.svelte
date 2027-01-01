@@ -542,7 +542,7 @@
   }
   // naden door het standvlak van de voet (X en Y) bijvoegen waar er nog geen ligt
   function metVoetNaden(shape, seams) {
-    if (!voet.on || voetFout) return seams;
+    if (!voet.on || voetFout || voet.naden === false) return seams;
     voetNaden(shape, $state.snapshot(voet), seams).forEach((n, a) => { if (n.length) seams[a] = [...seams[a], ...n].sort((p, q) => p - q); });
     return seams;
   }
@@ -991,6 +991,11 @@
             <label title="Breedte van het vlak waarop de vorm staat">Breedte onderaan (mm)<input type="number" min="0.5" step="0.5" bind:value={voet.b} onchange={changed} /></label>
             <label title="Van de rand van het vlakke ondervlak tot de voet">Afstand tot rand (mm)<input type="number" min="0" step="0.5" bind:value={voet.rand} onchange={changed} /></label>
             <label>Hoek flank (°)<input type="number" min="0" max="60" step="5" bind:value={voet.hoek} onchange={changed} /></label>
+            <div class="voetnaden"><span title="X- en Y-naden door het standvlak van de voet. Zonder: gesloten ringen, enkel voor een printmal">Naden door voet</span>
+              <div class="toggle small">
+                <button class:on={voet.naden !== false} onclick={() => { voet.naden = true; changed(); }}>Aan</button>
+                <button class:on={voet.naden === false} onclick={() => { voet.naden = false; changed(); }}>Uit</button>
+              </div></div>
           </div>
           {#if voetFout}<p class="warn">Voet: {voetFout}.</p>{/if}
         {/if}

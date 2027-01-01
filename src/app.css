@@ -148,3 +148,4 @@ label.mini input[type=number] { width: 46px; }
 .vgrid button { padding: 5px 2px; font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .vgrid button.on { background: var(--ink, #222); color: #fff; }
 .vlab { font-size: 11px; color: var(--muted); text-align: center; white-space: nowrap; padding: 0 4px; }
+.voetnaden { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 12px; }
