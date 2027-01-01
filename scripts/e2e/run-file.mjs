@@ -10,7 +10,6 @@ await page.goto('file:///tmp/malmaker.html');
 await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
 await page.setInputFiles('input[type=file]', file);
 await page.waitForSelector('.axis', { timeout: 60000 });
-if (process.env.XSEL) { const sel = await page.$$('.axhead select'); await sel[0].selectOption(process.env.XSEL); await page.waitForTimeout(500); }
 const c = JSON.parse(counts || '[0,0,0]');
 const axes = await page.$$('.axis');
 for (let a = 0; a < 3; a++) for (let k = 0; k < c[a]; k++) { const b = await axes[a].$$('.stepper button'); if (b[1]) await b[1].click(); }

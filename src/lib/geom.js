@@ -139,19 +139,6 @@ export function suggestPlanes(shape, analysis) {
   });
 }
 
-// 3 punten -> vlak evenwijdig aan het dichtstbijzijnde hoofdvlak.
-export function planeFrom3Points(p) {
-  const u = p[1].map((v, i) => v - p[0][i]), w = p[2].map((v, i) => v - p[0][i]);
-  const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-  if (Math.hypot(...n) < 1e-6) return null;
-  const abs = n.map(Math.abs);
-  const axis = abs.indexOf(Math.max(...abs));
-  const pos = r1((p[0][axis] + p[1][axis] + p[2][axis]) / 3);
-  const len = Math.hypot(...n) || 1;
-  const tilt = Math.acos(Math.min(1, abs[axis] / len)) * 180 / Math.PI;
-  return { axis, pos, tilt };
-}
-
 // ---------- verlengen ----------
 // Knip de vorm open in vlak axis=pos en voeg een recht stuk van lengte L toe.
 export function stretch(shape, axis, pos, L) {
@@ -713,24 +700,6 @@ function stripAxisFor(bb, opts) {
 function frustum(rBot, rTop, h, at) {
   return draw([0, 0]).hLineTo(rBot).lineTo([rTop, h]).hLineTo(0).close()
     .sketchOnPlane('XZ').revolve([0, 0, 1]).translate(at);
-}
-
-// Vlak van de vorm onder punt p: enkel vlakke vlakken evenwijdig aan XY/YZ/XZ.
-export function axisFaceAt(shape, p, tol = 0.3) {
-  let other = null;
-  for (const f of shape.faces) {
-    const [mn, mx] = f.boundingBox.bounds;
-    if ([0, 1, 2].some((a) => p[a] < mn[a] - tol || p[a] > mx[a] + tol)) continue;
-    let planar = false;
-    try { planar = f.geomType === 'PLANE'; } catch {}
-    if (!planar) { other = other || 'gebogen'; continue; }
-    const n = f.normalAt(); const v = [n.x, n.y, n.z];
-    const axis = [0, 1, 2].reduce((b, a) => (Math.abs(v[a]) > Math.abs(v[b]) ? a : b), 0);
-    if (Math.abs(v[axis]) < 0.9998) { other = other || 'schuin'; continue; }
-    if (Math.abs((mn[axis] + mx[axis]) / 2 - p[axis]) > tol) continue;
-    return { axis, pos: Math.round(((mn[axis] + mx[axis]) / 2) * 1000) / 1000 };
-  }
-  return { error: other || 'geen vlak gevonden' };
 }
 
 // Bovenste doorsnede van de vorm: vlakke bovenvlakken, of anders een doorsnede net onder de top.

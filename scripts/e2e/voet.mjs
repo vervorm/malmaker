@@ -18,10 +18,11 @@ const gen = async (p, naam) => {
   const casts = await p.$$eval('tbody tr', (t) => t.map((q) => q.innerText.replace(/\s+/g, ' ') + ' | ' + (q.querySelector('.cast')?.title || '')));
   console.log(naam, casts.length, 'uniek\n  ' + casts.join('\n  ')); await p.waitForTimeout(500);
 };
-// de app plaatst zelf geen snijvlakken: per as het eerste voorstel op een rechte wand kiezen
-const stelVlakken = async (p, assen = [0, 1, 2]) => { for (const a of assen) { const o = p.locator(`.axis[data-a="${a}"] select option:has-text("recht")`); if (await o.count()) { await p.selectOption(`.axis[data-a="${a}"] select`, await o.first().getAttribute('value')); await p.waitForTimeout(400); } } };
-// de app legt zelf geen naden door de voet: kiezen bij X en Y
-const kiesNaden = async (p) => { for (const a of [0, 1]) { await p.selectOption(`.axis[data-a="${a}"] select`, 'voet'); await p.waitForTimeout(800); } if (await p.locator('.voetnaad').count() !== 2) throw new Error('naden door de voet niet gekozen'); };
+// de app plaatst zelf geen vlakken: per as één vlak toevoegen
+const plus = async (p, a) => { await p.click(`.axis[data-a="${a}"] button:has-text("+ Vlak")`); await p.waitForTimeout(600); };
+const stelVlakken = async (p, assen = [0, 1, 2]) => { for (const a of assen) await plus(p, a); };
+// de app legt zelf geen naden door de voet: knop in de kaart Voet
+const kiesNaden = async (p) => { await p.click('button:has-text("Naden door de voet")'); await p.waitForTimeout(800); if (await p.locator('.voetnaad').count() !== 2) throw new Error('naden door de voet niet gekozen'); };
 async function kubus() {
   const p = await open();
   await p.click('button:has-text("Kubus")'); await p.waitForSelector('.voet'); await idle(p);
@@ -29,7 +30,7 @@ async function kubus() {
   await stelVlakken(p);
   const x = p.locator('.axis[data-a="0"]');
   await x.locator('.plane input').fill('-25'); await x.locator('.plane input').press('Tab'); await p.waitForTimeout(800);
-  await x.locator('select').selectOption({ index: 1 }); await p.waitForTimeout(800);
+  await plus(p, 0);
   console.log('vlakken X', await x.locator('.plane input').evaluateAll((i) => i.map((q) => q.value)));
   await x.locator('.gap button').last().click(); await p.waitForTimeout(2000);
   console.log('kubus', await voet(p), await dims(p), 'fout:', await fout(p));

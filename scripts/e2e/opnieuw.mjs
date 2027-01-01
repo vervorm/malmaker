@@ -13,7 +13,7 @@ const variant = () => page.$eval('p.muted:has-text("Variant")', (e) => e.textCon
 const stap = (n) => page.click(`.steps button >> nth=${n - 1}`);
 const wand = () => page.inputValue('label:has-text("Wanddikte") input');
 const vlakken = () => page.$$eval('.plane', (r) => r.length);
-const zetVlak = async () => { await page.selectOption('.axis[data-a="0"] select', { index: 1 }); await page.waitForTimeout(500); assert.equal(await vlakken(), 1); };
+const zetVlak = async () => { await page.click('.axis[data-a="0"] button:has-text("+ Vlak")'); await page.waitForTimeout(500); assert.equal(await vlakken(), 1); };
 const leeg = async () => {
   assert.equal(await page.$('p.muted:has-text("Variant")'), null);
   assert.equal(await page.$('.axis'), null);
@@ -26,7 +26,7 @@ assert.equal(await page.$('header button'), null);                       // niet
 if (deel === 'terug') {
 // eigen kubus, herhaald, andere wand, met maldelen
 await klik('Kubus');
-await zetVlak(); await page.click('.plane .stepper button >> nth=1'); await page.waitForTimeout(500);
+await zetVlak(); await page.click('.stepper button >> nth=1'); await page.waitForTimeout(500);
 const voor = await variant();
 await stap(2); await page.fill('label:has-text("Wanddikte") input', '40');
 await page.click('.topact button.primary'); await klaar();
@@ -40,7 +40,7 @@ assert.equal(await wand(), '40'); assert.equal(await page.$$eval('tbody tr', (t)
 await stap(1); await page.waitForTimeout(400); assert.equal(await variant(), voor);
 } else {
 // herladen: blijft leeg; kubus en instellingen zijn weer standaard
-await klik('Kubus'); await zetVlak(); await page.click('.plane .stepper button >> nth=1'); await page.waitForTimeout(500);
+await klik('Kubus'); await zetVlak(); await page.click('.stepper button >> nth=1'); await page.waitForTimeout(500);
 await stap(2); await page.fill('label:has-text("Wanddikte") input', '40'); await stap(1);
 await klik('Begin opnieuw'); await page.reload(); await klaar(); await leeg();
 await klik('Kubus'); assert.equal(await variant(), 'Variant: 100 × 100 × 70 mm'); assert.equal(await vlakken(), 0);
