@@ -1,4 +1,4 @@
-// Basisvormen in de browser: vite preview op poort 4173, daarna node scripts/e2e/basis.mjs <uitmap> <kubus|cilinder|beker|wissel> (delen kunnen tegelijk)
+// Basisvormen in de browser: vite preview op poort 4173, daarna node scripts/e2e/basis.mjs <uitmap> <kubus|cilinder|conisch|wissel> (delen kunnen tegelijk)
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 const require = createRequire('/usr/local/lib/node_modules/');
@@ -69,7 +69,7 @@ await maldelen('kubus');
 if (deel === 'wissel') {
 await page.click('.basisvormen button:has-text("Kubus")'); await klaar(); await page.click('text=Randen afronden'); await page.waitForTimeout(400); await klik([0, 0, 70]);
 // wisselen bewaart de stand, eigen bestand verbergt de basis
-  await page.click('.basisvormen button:has-text("Beker")'); await klaar(); assert.deepEqual(await groepen(), []);
+  await page.click('.basisvormen button:has-text("Cilinder")'); await klaar(); assert.deepEqual(await groepen(), []);
 await page.click('.basisvormen button:has-text("Kubus")'); await klaar();
 assert.deepEqual(await groepen(), ['5:4 randen']);
 await page.setInputFiles('input[type=file] >> nth=0', 'voorbeelden/cilinder-80x120.step'); await klaar();
@@ -77,8 +77,8 @@ await page.waitForSelector('.basis', { state: 'detached', timeout: 20000 }); awa
 await page.waitForTimeout(1500); await page.reload(); await klaar(); assert.equal(await variant(), 'Variant: 80 × 80 × 120 mm');
 assert.equal(await page.locator('.basis').count(), 0);
 }
-for (const [n, label, v, punt] of [['Cilinder', 'Diameter', 120, [0, -60, 80]], ['Beker', 'Ø boven', 130, [0, -65, 90]]].filter(([n]) => n.toLowerCase() === deel)) {
-  await page.click(`.basisvormen button:has-text("${n}")`); await klaar(); await maat(label, v);
+for (const [n, v, punt] of [['cilinder', 100, [0, -50, 80]], ['conisch', 130, [0, -65, 80]]].filter(([n]) => n === deel)) {
+  await page.click(`.basisvormen button:has-text("Cilinder")`); await klaar(); await maat('Ø boven', v);
   await page.click('text=Randen afronden'); await page.waitForTimeout(400); await klik(punt);
   assert.deepEqual(await groepen(), ['5:1 rand'], n);
   await page.screenshot({ path: `${uit}/basis-${n.toLowerCase()}.png` });

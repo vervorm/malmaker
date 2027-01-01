@@ -1,11 +1,10 @@
 // Instelbare basisvormen (Steven 1 jan 2027): scherp van zichzelf, maten aanpasbaar, per rand af te ronden.
 // Basis op z = 0, midden op de oorsprong. Een basis is gewone data: { id, maten: {...}, rand: { randnaam: straal } }.
-import { makeBaseBox, makeCylinder, draw, measureVolume } from 'replicad';
+import { makeBaseBox, draw, measureVolume } from 'replicad';
 
 export const BASISVORMEN = [
   { id: 'kubus', label: 'Kubus', maten: [['b', 'Breedte X', 100], ['d', 'Diepte Y', 100], ['h', 'Hoogte Z', 70]] },
-  { id: 'cilinder', label: 'Cilinder', maten: [['dia', 'Diameter', 100], ['h', 'Hoogte Z', 80]] },
-  { id: 'beker', label: 'Beker', maten: [['onder', 'Ø onder', 80], ['boven', 'Ø boven', 110], ['h', 'Hoogte Z', 90]] },
+  { id: 'cilinder', label: 'Cilinder', maten: [['onder', 'Ø onder', 100], ['boven', 'Ø boven', 100], ['h', 'Hoogte Z', 80]] },
 ];
 export const MAAT_MIN = 5, MAAT_MAX = 1000;
 const defOf = (id) => BASISVORMEN.find((v) => v.id === id);
@@ -36,7 +35,7 @@ export function randen({ id, maten: m }) {
     }
     return uit;
   }
-  const [ro, rb] = id === 'cilinder' ? [m.dia / 2, m.dia / 2] : [m.onder / 2, m.boven / 2];
+  const ro = m.onder / 2, rb = m.boven / 2;
   const cirkel = (r, z) => Array.from({ length: 97 }, (_, i) => [r * Math.cos((i * Math.PI) / 48), r * Math.sin((i * Math.PI) / 48), z]);
   return [
     { key: 'onder', vlak: ['onder', 'mantel'], pts: cirkel(ro, 0) },
@@ -48,7 +47,7 @@ export function randen({ id, maten: m }) {
 function vlakAfstanden({ id, maten: m }, [x, y, z]) {
   const uit = { onder: Math.abs(z), boven: Math.abs(m.h - z) };
   if (id === 'kubus') return { ...uit, links: Math.abs(x + m.b / 2), rechts: Math.abs(x - m.b / 2), voor: Math.abs(y + m.d / 2), achter: Math.abs(y - m.d / 2) };
-  const [ro, rb] = id === 'cilinder' ? [m.dia / 2, m.dia / 2] : [m.onder / 2, m.boven / 2];
+  const ro = m.onder / 2, rb = m.boven / 2;
   const s = (rb - ro) / m.h;
   return { ...uit, mantel: Math.abs(Math.hypot(x, y) - ro - s * z) / Math.hypot(1, s) };
 }
@@ -72,7 +71,6 @@ export function wisselRanden(rand, keys, r) {
 
 function scherp({ id, maten: m }) {
   if (id === 'kubus') return makeBaseBox(m.b, m.d, m.h);
-  if (id === 'cilinder') return makeCylinder(m.dia / 2, m.h, [0, 0, 0]);
   return draw([0, 0]).hLineTo(m.onder / 2).lineTo([m.boven / 2, m.h]).hLineTo(0).close().sketchOnPlane('XZ').revolve([0, 0, 1]);
 }
 const PAST_NIET = 'De afronding past niet op deze maten';

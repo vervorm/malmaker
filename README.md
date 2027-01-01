@@ -17,7 +17,7 @@ doormidden → stadionvorm).
 
 1. **Vorm:** kies een STEP-bestand (STL als noodoptie). Bevat het bestand meerdere
    lichamen, kies er één.
-   - Of vertrek van een **basisvorm** (kubus, cilinder, beker): scherp van zichzelf, met instelbare maten.
+   - Of vertrek van een **basisvorm** (kubus, cilinder met Ø onder en Ø boven): scherp van zichzelf, met instelbare maten.
      Met *Randen afronden* klik je een rand aan, of een vlak voor alle randen ervan; nog eens klikken maakt
      ze weer scherp. Elke straal staat als regel in de lijst en is daar aan te passen. Een stadion is een
      kubus met de vier staande randen op bijna de halve breedte. Snijvlakken en herhalingen blijven staan
@@ -211,10 +211,19 @@ Waarschuwing "geen horizontale locks" prominent: rode balk onder de genereerknop
 Stap 1: kaart **Variaties**. Raster X × Y (+0..+3) met de buitenmaat van de vorm, Z als rij erboven. Eén klik zet de
 herhalingen: alle herhaalbare elementen van die as (elk vlak bij 1 vlak, elke ruimte bij 2+ vlakken) krijgen hetzelfde aantal.
 
-## v2.2.0
-Stap 3: keuze **Siliconen / Printmal**. Printmal = gips rechtstreeks in een geprinte mal, zonder siliconen.
-Per uniek deel, open zijde boven: een **bodem** (plaat + holtevorm, tot net onder de laagste tand/groef) en
-**4 wanden** (verstek 45°) met de tand/groef-negatieven. Elke wand gaat loodrecht op zijn naad open, daarna til je
-het deel recht uit de bodem. Parameters: Wand (4), Bodem (3), Inzet wand (7: hoe ver de wand voorbij de naad naar
-binnen reikt, moet groter zijn dan de groefdiepte). Export: `printmal/<deel>-bodem.stl` en `-wand±X/±Y.stl`.
-Controle: `node scripts/nt/printmal-check.mjs` schuift elke wand uit en tilt het deel uit de bodem (botsing = 0).
+## v2.3.0
+Stap 3: keuze **Siliconen / Printmal**. Printmal = gips rechtstreeks in een geprinte mal, opgebouwd zoals het siliconenkader:
+- **bodem**: vlakke plaat met de kern/holtevorm, driehoekrib rondom;
+- **kader** met onderflens en staande naadflenzen (klemranden, rib/groef). Zonder tanden opzij: 2 gelijke L-helften met de
+  naad over de diagonaal. Met tanden opzij: 4 wanden, elk los loodrecht op zijn zijde;
+- **brug**: vormt een groef die in het open gipsvlak ligt, haakt over de wand.
+De open zijde wordt voor de printmal per deel gekozen: geen ondersnijding (niets rekt) en geen tand in het open gipsvlak.
+Gesloten ringen (cilinder met enkel Z-vlakken) lossen dus langs Z. Niet losbare delen krijgen een rode melding.
+Volgorde lossen: brug omhoog, bodem eraf, kader opzij.
+Export `printmal/<deel>-bodem|kaderhelft-x2|wand±X/±Y|brug.stl`, in printstand.
+Controle: `node scripts/nt/printmal-check.mjs` (botsing bij lossen, overlap en lek = 0).
+(v2.2.0 was een eerste versie zonder klemranden, niet printbaar.)
+
+## v2.5.0
+Stap 1: **basisvormen** in plaats van testvormen. Kubus en cilinder (Ø onder en Ø boven, dus ook conisch), scherp en met
+instelbare maten; randen of vlakken aanklikken om af te ronden.
