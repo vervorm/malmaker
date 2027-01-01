@@ -212,3 +212,13 @@ Per uniek deel, open zijde boven: een **bodem** (plaat + holtevorm, tot net onde
 het deel recht uit de bodem. Parameters: Wand (4), Bodem (3), Inzet wand (7: hoe ver de wand voorbij de naad naar
 binnen reikt, moet groter zijn dan de groefdiepte). Export: `printmal/<deel>-bodem.stl` en `-wand±X/±Y.stl`.
 Controle: `node scripts/nt/printmal-check.mjs` schuift elke wand uit en tilt het deel uit de bodem (botsing = 0).
+
+## v2.4.0
+Stap 1: kaart **Voet** (Geen / Ring): hoogte, breedte onderaan, afstand tot rand, hoek flank. Code: `src/lib/voet.js`.
+- De ring komt op de variant, na het herhalen: altijd één doorlopende voet rond de hele vorm, nooit mee gedupliceerd.
+- Aan elke zijde (X en Y) komt vanzelf een naad door het standvlak van de voet (binnenkant in de vloer, buitenkant in de wand);
+  anders zit de holte binnen de ring als ondersnijding in de wandstukken. Ligt er al een eigen naad in het standvlak, dan geldt die.
+- Zit er al een rechte ring onder een STEP (zoals cube-v3), dan neemt de app die over als voet met zijn maten. Andere voeten
+  (afgerond, blokjes, ...) blijven gewoon deel van de vorm.
+- Snippers < 1 cm³ in een binnenvak gaan vast aan het wandstuk ernaast.
+- Test: `node scripts/test-voet.mjs [bestand.step]`, in de browser `scripts/e2e/voet.mjs`.

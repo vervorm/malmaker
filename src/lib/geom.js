@@ -386,6 +386,7 @@ export function buildMold(vorm, opts) {
     }
   }
 
+  mergeCrumbs(pieces, X, Y);
   lap('cellen');
   // vaste losrichting per deel (open gipsvlak = buitenkant van de mal)
   const lidK = closed ? Z.length - 2 : -1;
@@ -452,6 +453,29 @@ export function buildMold(vorm, opts) {
   lap('uniek');
   for (const p of all) if (p.fixedCount) p.count = p.fixedCount;
   return { pieces: all, grid: { X, Y, Z }, outer: { min: omin, max: omax }, pour, pourInfo, ms: Date.now() - t0, times: T, lockLog };
+}
+
+// ---------- kruimels ----------
+// Snippers (< 1 cm³) in een binnenvak, bv. naast een ronde vorm waar twee naden elkaar net buiten de holte kruisen:
+// vast aan het wandstuk ernaast, recht in de losrichting van die wand. Tegen de klok in, zodat de wanden gelijk blijven.
+function mergeCrumbs(pieces, X, Y) {
+  const cx = (X[0] + X[X.length - 1]) / 2, cy = (Y[0] + Y[Y.length - 1]) / 2;
+  for (let q = pieces.length - 1; q >= 0; q--) {
+    const P = pieces[q];
+    if (P.plan !== 'binnen' || safeVol(P.shape) >= 1000) continue;
+    const b = bounds(P.shape);
+    const sx = (b.min[0] + b.max[0]) / 2 < cx ? -1 : 1, sy = (b.min[1] + b.max[1]) / 2 < cy ? -1 : 1;
+    const dirs = sx === sy ? [[0, sy], [sx, 0]] : [[sx, 0], [0, sy]];
+    for (const [di, dj] of dirs) {
+      const W = pieces.find((w) => w.plan === 'wand' && w.layer === P.layer && w.i === P.i + di && w.j === P.j + dj && measureDistanceBetween(w.shape, P.shape) < 0.01);
+      if (!W) continue;
+      const res = W.shape.clone().fuse(P.shape.clone());
+      if (solidsOf(res).length !== 1) continue;
+      try { W.shape = res.simplify(); } catch { W.shape = res; }
+      pieces.splice(q, 1);
+      break;
+    }
+  }
 }
 
 // ---------- losrichting ----------
