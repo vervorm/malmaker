@@ -19,7 +19,7 @@ export function check(name, shape, plain, pull) {
   console.log(name.padEnd(14), 'open', mm.dir.label, mm.dir.ok ? 'ok' : 'NIET LOSBAAR', '| botsing/solids', res.join(' '), '| overlap', over.toFixed(1), '| lek', (v(rest) - inBox).toFixed(1), '| maat', mm.size.map(Math.round).join('×'));
 }
 const { buildMold, partsList } = await import('../../src/lib/geom.js');
-const { TESTVORMEN } = await import('../../src/lib/testvormen.js');
+const { TESTVORMEN } = await import('./testvormen.mjs');
 const BASE = { wall: 25, floor: 25, closed: false, lid: 25, rim: 20, pourD: 30, clearance: 0.25, tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, fgFull: false,
   tgDist: 12, tgWidth: 15, tgHeight: 5, tgDraft: 45, chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8 };
 const run = (title, id, seams, o = {}) => {

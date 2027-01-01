@@ -9,6 +9,7 @@
   import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
   import { saveLast, loadLast } from './lib/lastfile.js';
   import { BASISVORMEN, MAAT_MIN, MAAT_MAX, nieuweBasis, leesBasis, randen, randenBijPunt, wisselRanden, maakBasis, verplaats } from './lib/basisvormen.js';
+  import { VOET_DEFAULTS, addVoet, splitVoet, voetNaden } from './lib/voet.js';
 
   const AX = ['X', 'Y', 'Z'];
   const AXC = ['#e5484d', '#30a46c', '#0090ff'];
@@ -32,6 +33,9 @@
   let axisInfo = $state([null, null, null]);
   let axes = $state([0, 1, 2].map(() => newAxis()));
   let variantInfo = $state(null);
+  let voet = $state({ ...VOET_DEFAULTS }); // per vorm; base is altijd de vorm zonder voet
+  let voetFout = $state('');
+  let body = null; // variant zonder voet
   let picking = $state(false);
   let pickPts = $state([]);
   let pickMsg = $state('');
@@ -134,7 +138,7 @@
   }
   // vormspecifiek: snijvlakken, herhalingen, naden en gietgatpositie
   function shapeSettings() {
-    return { assen: $state.snapshot(axes), gietgat: mold.pourAt ? [...mold.pourAt] : null };
+    return { assen: $state.snapshot(axes), voet: $state.snapshot(voet), gietgat: mold.pourAt ? [...mold.pourAt] : null };
   }
   function applyAxes(saved) {
     axes = [0, 1, 2].map((a) => {
@@ -150,7 +154,7 @@
     untrack(() => { const st = readStore(); delete m.pourAt; st.mal = m; writeStore(st); });
   });
   $effect(() => {
-    const ss = { assen: $state.snapshot(axes), gietgat: mold.pourAt ? [...mold.pourAt] : null };
+    const ss = shapeSettings();
     untrack(() => {
       if (!shapeKey) return;
       const st = readStore(); st.vormen = st.vormen || {};
@@ -173,6 +177,7 @@
       mold.pourAt = null;
       const bv = leesBasis(data.basis);
       if (bv) await openBasis(bv);
+      if (data.voet) voet = { ...VOET_DEFAULTS, ...data.voet };
       if (data.assen && hasBase) { applyAxes(data.assen); clearMold(); refreshVariant(); }
       restoredMsg = `Instellingen geladen uit ${file.name}` + (data.bestand && data.bestand !== fileName ? ` (gemaakt voor ${data.bestand})` : '');
     } catch (e) { error = 'Instellingen laden mislukt: ' + (e.message || e); }
@@ -197,7 +202,7 @@
       return `Snijvlak ${AX[sp.a]} = ${pl.pos} mm` + rep + '.';
     }
     const ex = ax.extra.split(/[;, ]+/).map(Number);
-    return `Malnaad ${AX[sp.a]} = ${Math.round(sp.pos * 100) / 100} mm` + (ex.includes(Math.round(sp.pos * 1000) / 1000) ? ' (extra naad).' : ' (uit het raster van ' + ax.raster + ' mm).');
+    return `Malnaad ${AX[sp.a]} = ${Math.round(sp.pos * 100) / 100} mm` + (ex.includes(Math.round(sp.pos * 1000) / 1000) ? ' (extra naad).' : body && voetNaden(body, $state.snapshot(voet))[sp.a].includes(Math.round(sp.pos * 100) / 100) ? ' (door de voet).' : ' (uit het raster van ' + ax.raster + ' mm).');
   }
 
   function newAxis() {
@@ -338,7 +343,10 @@
   function selectSolid(i) {
     solidIdx = i;
     saveLast({ solid: i });
-    base = solids[i];
+    // zit er al een voet in de STEP, dan wordt dat de voet van de app
+    const eigen = splitVoet(solids[i]);
+    base = eigen ? eigen.base : solids[i];
+    voet = { ...VOET_DEFAULTS, ...(eigen?.voet || {}) };
     hasBase = true;
     const an = G.analyzeShape(base);
     const sug = G.suggestPlanes(base, an);
@@ -357,6 +365,7 @@
     const key = keyFor(i);
     const prev = readStore().vormen?.[key];
     mold.pourAt = null; restoredMsg = '';
+    if (prev?.voet) voet = { ...VOET_DEFAULTS, ...prev.voet };
     if (prev?.assen) {
       applyAxes(prev.assen);
       mold.pourAt = null;
@@ -418,7 +427,8 @@
         const a = r.axis, posB = toBase(a, r.pos);
         if (posB <= axisInfo[a].min + 0.5 || posB >= axisInfo[a].max - 0.5) {
           // buitenvlak: snijdt de vorm niet, maar is wel een geldige malnaad (deling gelijk met de vorm)
-          const v = Math.abs(r.pos - G.bounds(variant).min[a]) < 0.5 ? G.bounds(variant).min[a] : G.bounds(variant).max[a];
+          // (het vlak tussen vorm en voet ligt er net binnen: dan telt het vlak zelf)
+          const vb = G.bounds(variant), v = [vb.min[a], vb.max[a]].find((q) => Math.abs(r.pos - q) < 0.5) ?? r.pos;
           const val = Math.round(v * 1000) / 1000;
           const ex = axes[a].extra.split(/[;, ]+/).filter(Boolean);
           if (!ex.map(Number).includes(val)) axes[a].extra = [...ex, String(val)].join('; ');
@@ -517,7 +527,7 @@
     const el = repElems(a);
     if (!el.length || !axisInfo[a]) return null;
     const cs = new Set(el.map((e) => e.pl.count));
-    return { a, step: el.reduce((t, e) => t + e.L, 0), base: axisInfo[a].max - axisInfo[a].min, cur: cs.size === 1 ? [...cs][0] : -1 };
+    return { a, step: el.reduce((t, e) => t + e.L, 0), base: axisInfo[a].max - axisInfo[a].min + (a === 2 && voet.on ? voet.h || 0 : 0), cur: cs.size === 1 ? [...cs][0] : -1 };
   }).filter(Boolean));
   function setVariation(a, k) {
     for (const e of repElems(a)) e.pl.count = k;
@@ -530,6 +540,12 @@
     const extra = ax.extra.split(/[;, ]+/).map(Number).filter((v) => ax.extra.trim() && Number.isFinite(v));
     return G.axisPlan({ zone: null, raster: ax.raster, align: ax.align, offset: ax.offset, planes: ax.planes.map((p) => ({ pos: p.pos, count: noRep ? 0 : p.count })), extra });
   }
+  // naden door het standvlak van de voet (X en Y) bijvoegen waar er nog geen ligt
+  function metVoetNaden(shape, seams) {
+    if (!voet.on || voetFout) return seams;
+    voetNaden(shape, $state.snapshot(voet), seams).forEach((n, a) => { if (n.length) seams[a] = [...seams[a], ...n].sort((p, q) => p - q); });
+    return seams;
+  }
   function cutsAndSeams() {
     const cuts = [], seams = [];
     axes.forEach((ax, a) => {
@@ -537,6 +553,7 @@
       seams.push(pl.seams);
       for (const q of pl.ins) cuts.push({ ...q, axis: a });
     });
+    if (body) metVoetNaden(body, seams);
     return { cuts, seams };
   }
   // 1 vlak: herhalen met raster; 2+ vlakken: ruimte ertussen dupliceren. Bij wisselen tellers op 0.
@@ -551,10 +568,14 @@
     if (!base) return;
     try {
       error = '';
+      body = null;
       const { cuts, seams } = cutsAndSeams();
       // snijvlakken gewijzigd: oude maldelen horen niet meer bij deze variant
       if (markStale && moldPieces.length) clearMold();
-      variant = G.makeVariant(base, cuts);
+      variant = body = G.makeVariant(base, cuts); voetFout = '';
+      // de voet komt na het herhalen: één ring rond de hele variant
+      if (voet.on) try { variant = addVoet(variant, $state.snapshot(voet)); } catch (e) { voetFout = e?.message || 'lukt niet met deze maten'; }
+      metVoetNaden(body, seams);
       gapWarn = {};
       for (const c of cuts) if (c.kind === 'dup') { const d = G.sectionDiff(base, c.axis, c.a, c.b); if (d > 0.01) gapWarn[`${c.axis}:${c.a}`] = Math.round(d * 100); }
       // bij het afronden de basisvorm zelf tonen, zonder herhalingen en vlakken
@@ -604,13 +625,14 @@
   async function generate() {
     if (!variant) return;
     await work('Maldelen en locks genereren…', async () => {
+      if (voetFout) throw new Error('voet: ' + voetFout);
       const { seams } = cutsAndSeams();
       const res = G.buildMold(variant, { ...mold, pourAt: null, seams });
       // vloer enkel in 3M+1F-delen: extra vloer uit één stuk (4M) voor de mal zonder herhaling
       let extra = null;
       const floors = res.pieces.filter((p) => p.plan === 'vloer');
       if (floors.length && floors.every((p) => (p.keys?.f || 0) > 0) && base) {
-        const r2 = G.buildMold(base, { ...mold, closed: false, floorOnly: true, pourAt: null, seams: [0, 1, 2].map((a) => { const q = planOf(a, true).seams; return a < 2 && q.length > 2 ? [q[0], q[q.length - 1]] : q; }) });
+        const r2 = G.buildMold(addVoet(base, $state.snapshot(voet)), { ...mold, closed: false, floorOnly: true, pourAt: null, seams: metVoetNaden(base, [0, 1, 2].map((a) => planOf(a, true).seams)).map((q, a) => { return a < 2 && q.length > 2 ? [q[0], q[q.length - 1]] : q; }) });
         const f = r2.pieces.find((p) => p.plan === 'vloer');
         if (f && !(f.keys?.f)) Object.assign(f, { uid: 'onder-vloer-4M', count: 1, group: res.pieces.reduce((g, q) => Math.max(g, q.group || 0), 0) + 1, extra: true }), extra = f;
       }
@@ -860,7 +882,7 @@
       const { seams } = cutsAndSeams();
       await exportZip({ pieces: moldPieces, variant, name: fileName || 'mal',
         mother: mold.motherExport ? { kind: mold.motherKind, sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copiesBy: $state.snapshot(mold.motherCopiesBy), plates: allPlates, rows: computeMasters() } : null,
-        params: { bestand: fileName, assen: $state.snapshot(axes), naden: seams, mal: $state.snapshot(mold) } });
+        params: { bestand: fileName, assen: $state.snapshot(axes), voet: $state.snapshot(voet), naden: seams, mal: $state.snapshot(mold) } });
     });
   }
   async function exportVariant() {
@@ -955,6 +977,24 @@
 
     {#if hasBase}
       {#if step === 1}
+      <div class="card voet">
+        <div class="cardhead">
+          <h3>Voet</h3>
+          <div class="toggle small">
+            <button class:on={!voet.on} onclick={() => { voet.on = false; changed(); }}>Geen</button>
+            <button class:on={voet.on} onclick={() => { voet.on = true; changed(); }}>Ring</button>
+          </div>
+        </div>
+        {#if voet.on}
+          <div class="grid2">
+            <label>Hoogte (mm)<input type="number" min="0.5" step="0.5" bind:value={voet.h} onchange={changed} /></label>
+            <label title="Breedte van het vlak waarop de vorm staat">Breedte onderaan (mm)<input type="number" min="0.5" step="0.5" bind:value={voet.b} onchange={changed} /></label>
+            <label title="Van de rand van het vlakke ondervlak tot de voet">Afstand tot rand (mm)<input type="number" min="0" step="0.5" bind:value={voet.rand} onchange={changed} /></label>
+            <label>Hoek flank (°)<input type="number" min="0" max="60" step="5" bind:value={voet.hoek} onchange={changed} /></label>
+          </div>
+          {#if voetFout}<p class="warn">Voet: {voetFout}.</p>{/if}
+        {/if}
+      </div>
       <section>
         <h2 class="hrow">Snijvlakken en herhaling <button class="ghost small" onclick={resetAxes} title="Opgeslagen snijvlakken voor deze vorm vergeten en opnieuw voorstellen">opnieuw</button></h2>
         <div class="pickbar">

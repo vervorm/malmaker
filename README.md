@@ -228,6 +228,16 @@ Controle: `node scripts/nt/printmal-check.mjs` (botsing bij lossen, overlap en l
 Stap 3, printmal: de mal staat standaard gesloten in beeld; schuif **uiteen** toont hoe de delen lossen (wanden opzij, brug omhoog).
 Controle dat de delen aansluiten: `node scripts/nt/printmal-dicht.mjs` (precies 2 holtes: gietholte en kern-/buitenlucht, geen doorgang).
 
+## v2.4.0
+Stap 1: kaart **Voet** (Geen / Ring): hoogte, breedte onderaan, afstand tot rand, hoek flank. Code: `src/lib/voet.js`.
+- De ring komt op de variant, na het herhalen: altijd één doorlopende voet rond de hele vorm, nooit mee gedupliceerd.
+- Aan elke zijde (X en Y) komt vanzelf een naad door het standvlak van de voet (binnenkant in de vloer, buitenkant in de wand);
+  anders zit de holte binnen de ring als ondersnijding in de wandstukken. Ligt er al een eigen naad in het standvlak, dan geldt die.
+- Zit er al een rechte ring onder een STEP (zoals cube-v3), dan neemt de app die over als voet met zijn maten. Andere voeten
+  (afgerond, blokjes, ...) blijven gewoon deel van de vorm.
+- Snippers < 1 cm³ in een binnenvak gaan vast aan het wandstuk ernaast.
+- Test: `node scripts/test-voet.mjs [bestand.step]`, in de browser `scripts/e2e/voet.mjs`.
+
 ## v2.5.0
 Stap 1: **basisvormen** in plaats van testvormen. Kubus en cilinder (Ø onder en Ø boven, dus ook conisch), scherp en met
 instelbare maten; randen of vlakken aanklikken om af te ronden.

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 setOC(await opencascade({ wasmBinary: readFileSync('node_modules/replicad-opencascadejs/dist/replicad_single.wasm') }));
 const { printMold } = await import('../../src/lib/mother.js');
 const { buildMold, partsList } = await import('../../src/lib/geom.js');
-const { TESTVORMEN } = await import('../../src/lib/testvormen.js');
+const { TESTVORMEN } = await import('./testvormen.mjs');
 const B = { wall: 25, floor: 25, closed: false, lid: 25, rim: 20, clearance: 0.25, tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, tgDist: 12, tgWidth: 15, tgHeight: 5, tgDraft: 45, chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto' };
 const v = (s) => (s.faces.length ? measureVolume(s) : 0);
 for (const [id, seams] of [['cilinder', [[], [], [5, 75]]], ['cilinder', [[0], [0], [25, 55]]]]) {
