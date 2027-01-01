@@ -284,7 +284,7 @@ Controle: `scripts/e2e/vlakken.mjs`.
 ## v2.12.0: patronen op gebogen wanden
 - Patronen kunnen ook op gebogen wanden (cilinder, kegel, vaas, profiel). Vlakken die vloeiend boven of naast elkaar aansluiten, horen samen bij de wand; een afronding onder 15 mm niet. B is de lengte langs de bocht (op het breedste punt), H langs het profiel.
 - Siliconen: losse gebogen plaat in een uitsparing, met achtersnede aan onder- en bovenrand. De plaat staat in de export rechtop.
-- Printmal: patroon (ook op vlakke wanden) op de kern van de bodem, zonder rand. Per patroon een eigen bodem `printmal/<deel>-bodem-<patroon>.stl`, naast de gladde `<deel>-bodem.stl`. Bodem en reliëf zijn twee overlappende lichamen in één STL; de slicer voegt ze samen.
+- Printmal: patroon (ook op vlakke wanden) op de kern van de bodem, zonder rand. Per patroon een eigen bodem `printmal/<deel>-bodem-<patroon>.stl`, naast de gladde `<deel>-bodem-blanco.stl`; in beeld staan de bodems die niet in de mal zitten eronder. Bodem en reliëf zijn twee overlappende lichamen in één STL; de slicer voegt ze samen.
 - Het reliëf staat haaks op de wand. "uitlopend" per patroon: volle diepte tot 45° van het midden, daarna afnemend tot nul op 80° (vlak bij de naad); flanken die zouden haken worden schuiner. Uit = overal even diep, dat haakt aan de naad. Printmal: altijd uitlopend.
 - Herhalen op een gebogen wand (en in de printmal): de breedte wordt afgerond op een heel aantal per maldeel, zodat het patroon op de naad aansluit.
 - Geen patroon: gesloten ring (eerst over X of Y snijden), bocht krapper dan de plaatdikte, of printmal waarvan de holtevorm aan een zijwand zit.

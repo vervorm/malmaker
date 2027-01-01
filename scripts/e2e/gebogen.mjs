@@ -43,19 +43,23 @@ const uid = await page.evaluate(() => { const v = window.__viewer; return v.piec
 console.log('maldeel', uid);
 await page.click('.topact button.primary'); await page.waitForSelector('table.mlist.computed', { timeout: 240000 }); await klaar();
 assert.equal(await page.locator('.alarm').count(), 0, String(await page.locator('.alarm').allTextContents()));
+await page.screenshot({ path: `${uit}/${vorm}-${soort}-alles.png` });
 // in beeld: enkel de siliconen mal met plaat, of de bodem met patroon
 const n = await page.evaluate(([soort, uid]) => {
   const v = window.__viewer, c = v.camera, rol = soort === 'print' ? ['patroon', 'printmal'] : ['patroon', 'siliconen'];
   let doel = null, n = 0;
-  for (const g of v.motherItems) { g.visible = g.userData.uid === uid && rol.includes(g.userData.role) && !g.userData.off; if (g.visible) n++; if (g.visible && g.userData.role === rol[1]) doel = g; }
+  const y0 = Math.max(...v.motherItems.filter((g) => g.userData.uid === uid && g.userData.role === rol[1]).map((g) => g.position.y));   // enkel de mal, niet de losse bodems
+  for (const g of v.motherItems) { g.visible = (soort !== 'print' || g.position.y === y0) && g.userData.uid === uid && rol.includes(g.userData.role) && !g.userData.off; if (g.visible) n++; if (g.visible && g.userData.role === rol[1]) doel = g; }
   doel.updateMatrixWorld(true); const m = doel.children[0]; m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere.clone().applyMatrix4(m.matrixWorld), k = s.radius;
   v.controls.target.copy(s.center); c.position.set(s.center.x + k * 1.2, s.center.y - 1.9 * k, s.center.z + k * 1.7); c.up.set(0, 0, 1); v.controls.update(); return n;
 }, [soort, uid]);
+if (soort === 'print') assert.equal(await page.evaluate((uid) => window.__viewer.motherItems.filter((g) => g.userData.uid === uid && g.userData.role === 'printmal' && !g.userData.off).length, uid), 2, 'bodem met patroon + blanco');
 assert.ok(n >= 2, 'patroon staat niet in beeld'); await page.waitForTimeout(600);
 await page.screenshot({ path: `${uit}/${vorm}-${soort}-mal.png` });
 const dl = page.waitForEvent('download', { timeout: 240000 });
 await page.click('button:has-text("Exporteer")');
 const pad = await (await dl).path(), files = unzipSync(new Uint8Array(readFileSync(pad)));
+assert.ok(files[soort === 'print' ? `printmal/${uid}-bodem-blanco.stl` : `moedermal/${uid}-patroonplaat-blanco-x1.stl`], 'blanco in de export');
 const pat = Object.keys(files).filter((n) => /patroon/.test(n)).map((n) => `${n} ${(files[n].length / 1e6).toFixed(1)} MB`);
 console.log(pat.join('\n'));
 assert.ok(pat.length >= (soort === 'print' ? 1 : 2));

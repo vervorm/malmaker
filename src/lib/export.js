@@ -18,9 +18,9 @@ export async function exportZip({ pieces, variant, name, params, mother = null }
     let extra = ['', ''];
     if (mother?.kind === 'print' && p.type === 'mal') {
       const mm = mother.rows.find((q) => q.uid === p.uid).mm;
-      for (const [n, sh] of printMoldParts(mm)) files[`printmal/${p.uid}-${n}.stl`] = await bytes(sh.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
-      // per patroon een eigen bodem: de bodem en het reliëf overlappen, de slicer voegt ze samen
       const reliefs = mother.reliefs?.(p.uid, mm) || [], naam = namen();
+      for (const [n, sh] of printMoldParts(mm)) files[`printmal/${p.uid}-${n === 'bodem' && reliefs.length ? `bodem-${naam('blanco')}` : n}.stl`] = await bytes(sh.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
+      // per patroon een eigen bodem: de bodem en het reliëf overlappen, de slicer voegt ze samen
       if (reliefs.length) {
         const bodem = mm.bottom.mesh({ tolerance: 0.05, angularTolerance: 0.2 });
         for (const q of reliefs) files[`printmal/${p.uid}-bodem-${naam(q.name)}.stl`] = meshSTL(voegSamen(bodem, q.mesh));

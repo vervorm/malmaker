@@ -934,8 +934,16 @@
           const mm = r.mm, gap = 0, ts = Math.max(6, colW * 0.08), e = ts * 0.8;
           items.push({ uid: r.uid, role: 'gips', color, ...msh(mm.gips), pos: [x, 0, 0] });
           items.push({ uid: r.uid, role: 'printmal', color: '#7d8fa6', ...msh(mm.bottom), pos: [x, -rowD, 0] });
-          const rel = kernMesh(r.uid, mm, patFaces[r.uid]?.patId);
+          const inMal = patFaces[r.uid]?.patId ?? null, rel = kernMesh(r.uid, mm, inMal);
           if (rel) items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: rel, pos: [x, -rowD, 0] });
+          // de andere bodems (elk patroon + blanco) los eronder
+          if (patFaces[r.uid] && patterns.length && !kernFout(r.uid, mm)) [...patterns.map((q) => q.id), null].filter((id) => id !== inMal).forEach((id, k) => {
+            const pos = [x, -(2 + k) * rowD, 0], los = kernMesh(r.uid, mm, id);
+            items.push({ uid: r.uid, role: 'label', label: id == null ? 'bodem blanco' : `bodem ${patById(id).name}`, labelAt: [-colW * 0.45, 0, 0], labelW: colW * 0.95, pos: [x, pos[1] + mm.size[1] / 2 + 10, 0] });
+            items.push({ uid: r.uid, role: 'printmal', color: '#7d8fa6', ...msh(mm.bottom), pos });
+            if (los) items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: los, pos });
+            lowY = Math.min(lowY, pos[1] - 0.6 * rowD);
+          });
           for (const w of mm.walls) items.push({ uid: r.uid, role: 'printmal', color: '#9aa9bd', ...msh(w.shape), pos: [x, -rowD, 0], off: [...w.n, 0] });
           const [ow, od, oh] = mm.size;
           items.push({ uid: r.uid, role: 'maat', pos: [x, -rowD, 0], dims: [
@@ -993,7 +1001,7 @@
       masterRows = [...rows.map((r) => ({ uid: r.uid, side: r.dir.label, ml: r.mm.silMl ?? '', print: r.mm.kind === 'print', pat: patFout(r.uid, r.mm), ok: r.dir.ok !== false, size: r.mm.size.map(Math.round) })),
         ...prints.map((p) => ({ uid: p.uid, side: 'print', ml: '–', size: p.dims.map(Math.round) }))];
       view = 'master';
-      viewer.fit({ min: [-colW / 2, hasPlates ? Math.min(-3.2 * rowD, lowY) : mold.motherKind === 'print' ? -1.6 * rowD : -2.5 * rowD, 0], max: [(rows.length + prints.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
+      viewer.fit({ min: [-colW / 2, hasPlates ? Math.min(-3.2 * rowD, lowY) : mold.motherKind === 'print' ? Math.min(-1.6 * rowD, lowY) : -2.5 * rowD, 0], max: [(rows.length + prints.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
     });
   }
   function closeMasters() {
