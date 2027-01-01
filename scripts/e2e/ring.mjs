@@ -1,0 +1,26 @@
+// Tanden per naad bij ringen in de app: node scripts/e2e/ring.mjs vorm.step "50; 100" (vite preview op 4173)
+import { createRequire } from 'node:module';
+const require = createRequire('/usr/local/lib/node_modules/');
+const { chromium } = require('playwright');
+const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const p = await (await b.newContext({ viewport: { width: 1500, height: 950 }, deviceScaleFactor: 2 })).newPage();
+p.on('pageerror', (e) => console.log('PAGEERR', e.message));
+const idle = async () => { await p.waitForTimeout(400); await p.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 60000 }); };
+const rijen = () => p.$$eval('tbody tr', (t) => t.map((q) => q.innerText.replace(/\s+/g, ' ').trim()));
+const blok = (t) => p.locator('.cardhead', { has: p.locator(`h4:text-is("${t}")`) });
+const json = (x, z) => p.setInputFiles('input[accept=".json"]', { name: 'z.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ malmaker: 1, assen: [x, x, z].map((extra) => ({ planes: [], raster: 50, extra })), mal: { wall: 25, floor: 25, tgWidth: 15 } })) });
+await p.goto('http://localhost:4173/'); await idle();
+await p.setInputFiles('input[type=file] >> nth=0', process.argv[2]); await p.waitForSelector('.axis'); await idle();
+await json('', process.argv[3]); await p.waitForTimeout(800); await idle();
+await p.click('.steps button >> nth=1'); await p.click('.topact button.primary'); await p.waitForSelector('table'); await idle();
+console.log('standaard', await rijen());
+await p.fill('input[type=range]', '40'); await p.dispatchEvent('input[type=range]', 'input');
+await blok('Tanden per naad').scrollIntoViewIfNeeded(); await p.waitForTimeout(500);
+await p.screenshot({ path: '/tmp/ring-4.png' });
+await blok('Eén mogelijke stand').locator('button:text-is("Aan")').click(); await p.click('.topact button.primary'); await idle();
+await p.waitForTimeout(500); await p.screenshot({ path: '/tmp/ring-stand.png' });
+await blok('Tanden per naad').locator('button:text-is("2")').click(); await p.click('.topact button.primary'); await idle();
+console.log('twee', await rijen());
+await p.click('.steps button >> nth=0'); await json('0', process.argv[3]); await p.waitForTimeout(800); await idle(); await p.click('.steps button >> nth=1');
+console.log('modulair: keuze zichtbaar =', await blok('Tanden per naad').count());
+await b.close();

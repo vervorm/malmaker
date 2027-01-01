@@ -1,0 +1,24 @@
+// Vaas doormidden op een bodem uit één deel: node scripts/e2e/bodem.mjs vaas.step (vite preview op 4173)
+import { createRequire } from 'node:module';
+const require = createRequire('/usr/local/lib/node_modules/');
+const { chromium } = require('playwright');
+const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const p = await (await b.newContext({ viewport: { width: 1500, height: 950 }, deviceScaleFactor: 2 })).newPage();
+p.on('pageerror', (e) => console.log('PAGEERR', e.message));
+const idle = async () => { await p.waitForTimeout(500); await p.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 60000 }); };
+const rijen = (s) => p.$$eval(s, (t) => t.map((q) => q.innerText.replace(/\s+/g, ' ').trim() + (q.querySelector('.zwaar') ? ' ZWAAR' : '')));
+const as = (extra) => ({ planes: [], raster: 50, extra });
+await p.goto('http://localhost:4173/'); await idle();
+await p.setInputFiles('input[type=file] >> nth=0', process.argv[2]); await p.waitForSelector('.axis'); await idle();
+await p.click('.voet button:has-text("Ring")'); await p.waitForTimeout(1000); await idle();
+await p.setInputFiles('input[accept=".json"]', { name: 'z.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ malmaker: 1, assen: [as('0'), as(''), as('0')] })) });
+await p.waitForTimeout(1000); await idle();
+await p.click('.steps button >> nth=1');
+await p.locator('.cardhead', { has: p.locator('h4:text-is("Bodem uit één deel")') }).locator('button:text-is("Aan")').click();
+await p.click('.topact button.primary'); await p.waitForSelector('table'); await idle();
+console.log(await rijen('tbody tr'), await rijen('.alarm'));
+await p.fill('input[type=range]', '40'); await p.dispatchEvent('input[type=range]', 'input'); await p.waitForTimeout(600);
+await p.screenshot({ path: '/tmp/bodem.png' });
+await p.click('.steps button >> nth=2'); await p.click('.toggle button:has-text("Printmal")'); await p.click('.topact button.primary'); await idle();
+console.log('printmal', await rijen('.mlist tbody tr'), await rijen('.alarm, .err, .error'));
+await b.close();
