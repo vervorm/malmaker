@@ -764,11 +764,11 @@
         const x = i * colW, color = parts.find((q) => q.uid === r.uid)?.color || '#c8b89a';
         items.push({ uid: r.uid, role: 'label', label: `${r.uid} ×${r.count} · open ${r.dir.label}`, labelAt: [-colW * 0.45, 0, 0], labelW: colW * 0.95, pos: [x, rowD * 0.75, 0] });
         if (r.mm.kind === 'print') {
-          const mm = r.mm, gap = 20, ts = Math.max(6, colW * 0.08), e = ts * 0.8;
+          const mm = r.mm, gap = 0, ts = Math.max(6, colW * 0.08), e = ts * 0.8;
           items.push({ uid: r.uid, role: 'gips', color, ...msh(mm.gips), pos: [x, 0, 0] });
           items.push({ uid: r.uid, role: 'printmal', color: '#7d8fa6', ...msh(mm.bottom), pos: [x, -rowD, 0] });
-          for (const w of mm.walls) items.push({ uid: r.uid, role: 'printmal', color: '#9aa9bd', ...msh(w.shape), pos: [x + w.n[0] * gap, -rowD + w.n[1] * gap, 0] });
-          for (const b of mm.bridges) items.push({ uid: r.uid, role: 'printmal', color: '#d08a3c', ...msh(b), pos: [x, -rowD, gap] });
+          for (const w of mm.walls) items.push({ uid: r.uid, role: 'printmal', color: '#9aa9bd', ...msh(w.shape), pos: [x, -rowD, 0], off: [...w.n, 0] });
+          for (const b of mm.bridges) items.push({ uid: r.uid, role: 'printmal', color: '#d08a3c', ...msh(b), pos: [x, -rowD, 0], off: [0, 0, 1] });
           const [ow, od, oh] = mm.size;
           items.push({ uid: r.uid, role: 'maat', pos: [x, -rowD, 0], dims: [
             { a: [-ow / 2, -od / 2 - gap - e, 0], b: [ow / 2, -od / 2 - gap - e, 0], text: fmt(ow), tick: [0, 1, 0], size: ts },
@@ -1278,6 +1278,7 @@
       {/if}
       {#if view === 'master'}
         {#each ROLES.filter(([r]) => (mold.motherKind === 'print' ? ['gips', 'printmal', 'maat'] : ROLES.map((q) => q[0]).filter((q) => q !== 'printmal')).includes(r)) as [r, name]}<label><input type="checkbox" checked={!hiddenRoles.includes(r)} onchange={() => toggleRole(r)} /> {name}</label>{/each}
+        {#if mold.motherKind === 'print'}<label class="slider">uiteen <input type="range" min="0" max="80" bind:value={explode} /></label>{/if}
       {:else if moldInfo && step !== 1}
         <label><input type="checkbox" bind:checked={showMold} /> maldelen</label>
         <label class="slider">uiteen <input type="range" min="0" max="80" bind:value={explode} /></label>

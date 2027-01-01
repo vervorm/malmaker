@@ -224,6 +224,10 @@ Export `printmal/<deel>-bodem|kaderhelft-x2|wand±X/±Y|brug.stl`, in printstand
 Controle: `node scripts/nt/printmal-check.mjs` (botsing bij lossen, overlap en lek = 0).
 (v2.2.0 was een eerste versie zonder klemranden, niet printbaar.)
 
+## v2.3.1
+Stap 3, printmal: de mal staat standaard gesloten in beeld; schuif **uiteen** toont hoe de delen lossen (wanden opzij, brug omhoog).
+Controle dat de delen aansluiten: `node scripts/nt/printmal-dicht.mjs` (precies 2 holtes: gietholte en kern-/buitenlucht, geen doorgang).
+
 ## v2.5.0
 Stap 1: **basisvormen** in plaats van testvormen. Kubus en cilinder (Ø onder en Ø boven, dus ook conisch), scherp en met
 instelbare maten; randen of vlakken aanklikken om af te ronden.
