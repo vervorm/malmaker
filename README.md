@@ -277,5 +277,5 @@ want dat vlak wordt afgestreken en is anders een aansluitvlak.
 ## v2.11.0: vlakken vereenvoudigd
 
 Voorstellenlijst, 3 punten, Vlak aanklikken, Raster en Extra naden zijn weg uit stap 1. Zie *Vlakken* bovenaan. Oude
-instellingenbestanden blijven werken: het raster wordt de extrusie-afstand, extra naden staan als vlak in de lijst.
+instellingenbestanden blijven werken: het raster wordt de extrusie-afstand, extra naden door de vorm worden gewone vlakken.
 Controle: `scripts/e2e/vlakken.mjs`.

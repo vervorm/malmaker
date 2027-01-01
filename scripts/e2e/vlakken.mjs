@@ -1,5 +1,5 @@
 // Vlakken toevoegen, verplaatsen, verwijderen; 1 vlak extruderen, ruimte tussen 2 vlakken herhalen.
-// vite preview op poort 4173, daarna node scripts/e2e/vlakken.mjs <uitmap> <cilinder|kubus> (delen kunnen tegelijk)
+// vite preview op poort 4173, daarna node scripts/e2e/vlakken.mjs <uitmap> <cilinder|kubus|oud> (delen kunnen tegelijk)
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 const require = createRequire('/usr/local/lib/node_modules/');
@@ -37,6 +37,12 @@ await vul(as(0).locator('.gap input'), 25); await meer(0); await meer(0);
 assert.match(await variant(), /^150 × 100 × /); await page.screenshot({ path: `${uit}/vlakken-cilinder.png` });
 await plus(1); await mallen('cilinder'); assert.match(await variant(), /^150 × 100 × /);
 await page.waitForTimeout(800); await page.reload(); await klaar(); await page.click('.steps button >> nth=0'); await klaar(); assert.match(await variant(), /^150 × 100 × /);
+} else if (deel === 'oud') {
+// oud instellingenbestand: extra naden door de vorm worden vlakken met tussenruimte, op de buitenkant blijft het een naad
+await klik('Kubus');
+await page.setInputFiles('input[accept=".json"]', { name: 'z.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ malmaker: 1, assen: [{ planes: [], raster: 50, extra: '12; 38' }, { planes: [{ pos: 0, count: 2 }], raster: 30, extra: '' }, { planes: [], raster: 50, extra: '0' }] })) }); await klaar();
+assert.deepEqual([await pos(0), await pos(1), await pos(2)], [[12, 38], [0], [0]]);
+assert.equal(await variant(), '100 × 160 × 70 mm'); await meer(0); assert.equal(await variant(), '126 × 160 × 70 mm');
 } else {
 // Steven 2: afgeronde kubus, vlakken op -10 en 20, ruimte 2x
 await klik('Kubus'); await klik('Randen afronden'); await in3d([0, 0, 70]); await klik('Klaar');

@@ -156,6 +156,14 @@
       ax.planes.forEach((pl) => validate(a, pl));
       return ax;
     });
+    // oude 'extra naden' door de vorm zijn nu gewone vlakken (niet bij een verlengde vorm: daar tellen ze in de verlengde maat)
+    axes.forEach((ax, a) => {
+      if (ax.planes.some((p) => p.count)) return;
+      const door = naden(ax).filter((v) => !opRand(a, v));
+      if (!door.length) return;
+      zetNaden(ax, naden(ax).filter((v) => opRand(a, v)));
+      door.forEach((v) => addPlaneAt(a, v));
+    });
   }
   // automatisch bewaren bij elke wijziging
   $effect(() => {
