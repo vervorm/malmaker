@@ -247,10 +247,14 @@ function schil(voor, achter) {
 const stappen = (a, b, d) => { const n = Math.max(2, Math.ceil((b - a) / d)); return [a, ...Array.from({ length: n + 1 }, (_, i) => a + 0.05 + (b - a - 0.1) * i / n), b]; };
 
 // hm = null: glad. pat = { fit, tile, depth, uitloop }
-function voorkant(w, hm, pat, box, pull, max = 150000) {
+// glad = verplaatsing waar geen reliëf is
+function voorkant(w, hm, pat, box, pull, max = 150000, glad = 0) {
   const [s0, s1, t0, t1] = box, d = hm ? Math.max(0.25, Math.sqrt((s1 - s0) * (t1 - t0) / max)) : 2;
   const S = stappen(s0, s1, d), Q = stappen(t0, t1, d), h = hm ? reliefOp(w, hm, pat, box) : () => 0;
-  return Q.map((t, j) => S.map((s, i) => duw(w.op(s, t), i && j && i < S.length - 1 && j < Q.length - 1 ? h(s, t) : 0, pull)));
+  return Q.map((t, j) => S.map((s, i) => {
+    const d = i && j && i < S.length - 1 && j < Q.length - 1 ? h(s, t) : 0;
+    return duw(w.op(s, t), d > 0.02 ? d : glad, pull);
+  }));
 }
 
 // losse gebogen plaat voor in de uitsparing van de siliconen mal (in de ruimte van het maldeel)
@@ -262,9 +266,10 @@ export function wandPlaat(w, hm, pat, { margin, clearance, thick, undercut, up, 
   return schil(voor, achter);
 }
 
-// reliëf op de kern van de printmal: gaat 0,6 mm de kern in, altijd uitlopend. pull = losrichting van de printmal
+// reliëf op de kern van de printmal: gaat 0,6 mm de kern in, altijd uitlopend. Waar geen reliëf is ligt het
+// 0,3 mm onder het kernvlak, zodat er geen twee vlakken samenvallen. pull = losrichting van de printmal
 export function kernRelief(w, hm, pat, pull) {
-  const box = [0, w.W, 0, w.H], voor = voorkant(w, hm, pat, box, pull, 250000);
+  const box = [0, w.W, 0, w.H], voor = voorkant(w, hm, pat, box, pull, 250000, -0.3);
   const nx = Math.max(8, Math.ceil(w.W / 1.5)), ny = Math.max(4, Math.ceil(w.H / 1.5));
   const achter = Array.from({ length: ny + 1 }, (_, j) => Array.from({ length: nx + 1 }, (_, i) => { const q = w.op(w.W * i / nx, w.H * j / ny); return add(q.p, q.n, -0.6); }));
   return schil(voor, achter);
