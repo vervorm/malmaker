@@ -1,27 +1,40 @@
 // Instelbare basisvormen (Steven 1 jan 2027): scherp van zichzelf, maten aanpasbaar, per rand af te ronden.
 // Basis op z = 0, midden op de oorsprong. Een basis is gewone data: { id, maten: {...}, rand: { randnaam: straal } }.
 import { makeBaseBox, draw, measureVolume } from 'replicad';
+import { nieuwVrij, leesProfiel, profielMaten, profielRanden, profielRandenBijPunt, profielScherp, profielStraal, zetProfielMaat } from './profiel.js';
 
 export const BASISVORMEN = [
   { id: 'kubus', label: 'Kubus', maten: [['b', 'Breedte X', 100], ['d', 'Diepte Y', 100], ['h', 'Hoogte Z', 70]] },
   { id: 'cilinder', label: 'Cilinder', maten: [['onder', 'Ø onder', 100], ['boven', 'Ø boven', 100], ['h', 'Hoogte Z', 80]] },
+  { id: 'profiel', label: 'Profiel', maten: [] }, // zie profiel.js
 ];
 export const MAAT_MIN = 5, MAAT_MAX = 1000;
 const defOf = (id) => BASISVORMEN.find((v) => v.id === id);
-export const nieuweBasis = (id) => ({ id, maten: Object.fromEntries(defOf(id).maten.map(([k, , v]) => [k, v])), rand: {} });
+export const matenVan = (b) => (b.id === 'profiel' ? profielMaten(b) : defOf(b.id).maten);
+export const naamVan = (b) => b.naam || b.id;
+export const nieuweBasis = (id) => (id === 'profiel' ? nieuwVrij() : { id, maten: Object.fromEntries(defOf(id).maten.map(([k, , v]) => [k, v])), rand: {} });
+
+// nieuwe maten na het wijzigen van één maat; null als het niet kan
+export function zetMaten(b, k, v) {
+  if (b.id === 'profiel') return zetProfielMaat(b, k, v);
+  return v >= MAAT_MIN && v <= MAAT_MAX ? { ...b.maten, [k]: v } : null;
+}
 
 // opgeslagen of geladen basis nakijken; null als het geen geldige basis is
 export function leesBasis(b) {
   const def = b && defOf(b.id);
   if (!def) return null;
-  const uit = nieuweBasis(b.id);
+  const uit = b.id === 'profiel' ? leesProfiel(b) : nieuweBasis(b.id);
+  if (!uit) return null;
   for (const [k] of def.maten) { const v = Number(b.maten?.[k]); if (v >= MAAT_MIN && v <= MAAT_MAX) uit.maten[k] = v; }
   for (const { key } of randen(uit)) { const r = Number(b.rand?.[key]); if (r > 0) uit.rand[key] = r; }
   return uit;
 }
 
 // scherpe randen als punten in de ruimte; vlak = de twee vlakken die er samenkomen
-export function randen({ id, maten: m }) {
+export function randen(basis) {
+  const { id, maten: m } = basis;
+  if (id === 'profiel') return profielRanden(basis);
   if (id === 'kubus') {
     const x = m.b / 2, y = m.d / 2, uit = [];
     for (const [zn, z] of [['onder', 0], ['boven', m.h]]) {
@@ -53,6 +66,7 @@ function vlakAfstanden({ id, maten: m }, [x, y, z]) {
 }
 // welke randen horen bij een aangeklikt punt op de vorm: alle randen van dat vlak, of de afgeronde rand zelf
 export function randenBijPunt(basis, p) {
+  if (basis.id === 'profiel') return profielRandenBijPunt(basis, p);
   const d = vlakAfstanden(basis, p), [[vlak, a]] = Object.entries(d).sort((q, r) => q[1] - r[1]);
   const R = randen(basis);
   // marge voor de mesh van een ronde mantel (koorden) en afgeronde klikpunten
@@ -69,7 +83,9 @@ export function wisselRanden(rand, keys, r) {
   return uit;
 }
 
-function scherp({ id, maten: m }) {
+function scherp(basis) {
+  const { id, maten: m } = basis;
+  if (id === 'profiel') return profielScherp(basis);
   if (id === 'kubus') return makeBaseBox(m.b, m.d, m.h);
   return draw([0, 0]).hLineTo(m.onder / 2).lineTo([m.boven / 2, m.h]).hLineTo(0).close().sketchOnPlane('XZ').revolve([0, 0, 1]);
 }
@@ -78,7 +94,7 @@ export function maakBasis(basis) {
   const s = scherp(basis), R = randen(basis).filter((r) => basis.rand[r.key]);
   if (!R.length) return s;
   const rond = basis.id !== 'kubus';
-  const straal = (e) => {
+  const straal = basis.id === 'profiel' ? profielStraal(basis) : (e) => {
     if (rond) {
       if (e.geomType !== 'CIRCLE') return null;
       const z = e.pointAt(0.5).z;

@@ -22,6 +22,9 @@ doormidden → stadionvorm).
      ze weer scherp. Elke straal staat als regel in de lijst en is daar aan te passen. Een stadion is een
      kubus met de vier staande randen op bijna de halve breedte. Snijvlakken en herhalingen blijven staan
      als je een maat of afronding wijzigt.
+   - Of maak de vorm uit een **profiel**. *Vrij*: sleep de punten van het silhouet (dubbelklik = punt erbij of weg, zoals in
+     Vase Studio). *SVG*: open een SVG en kies **Roteren** of **Extruderen**. Afronden, voet, snijvlakken en
+     maldelen werken zoals bij de andere basisvormen.
 2. **Snijvlakken en herhaling** per as X / Y / Z:
    - De app zoekt zelf de *rechte zones*: stukken waar de wand loodrecht op het vlak
      staat (de doorsnede blijft gelijk). Bij een afgeronde kubus is dat alles tussen de R5-raaklijnen.
@@ -80,6 +83,9 @@ doormidden → stadionvorm).
 
 - `src/lib/geom.js` – rekenkern (analyse, verlengen, maldelen, locks, unieke stukken)
 - `src/lib/basisvormen.js` – instelbare basisvormen met randafrondingen
+- `src/lib/profiel.js` – vorm uit een profiel: omtrek op maat, as, hoeken, roteren/extruderen
+- `src/lib/svg.js` – SVG-bestand naar omtrekken in mm
+- `src/lib/ProfielEditor.svelte` – silhouet met sleeppunten
 - `src/lib/viewer.js` – 3D-weergave (three.js)
 - `src/App.svelte` – interface
 - `voorbeelden/` – testvormen (afgeronde kubus, cilinder)
@@ -260,3 +266,16 @@ zoals op de bodem; in v2.3.0 t/m v2.5.1 stond daar per vergissing een rechthoek.
 - Schakelaar **Naden door voet** is weg en de app legt die naden niet meer vanzelf. Met een voet staat in de keuzelijst bij X en Y
   **naden door de voet**; ze schuiven mee met herhalingen en maten. Bewaard per as als `voet: true` in `assen`; het oude `voet.naden` telt niet meer mee.
 - **Gietrand boven de vorm** staat standaard op 0 mm (was 10); een bewaarde 10 wordt eenmalig 0. **Begin opnieuw** en het laden van een STEP zetten ze altijd terug op 0 (v2.7.3).
+
+## v2.9.0
+Stap 1: basisvorm **Profiel**.
+- **Vrij**: silhouet met sleeppunten (monotone spline, overgenomen uit Vase Studio). Ø is altijd de breedste plaats.
+- **SVG**: paden, vormen, groepen en transformaties; maat uit `width`/`height`/`viewBox` (zonder eenheid: 96 dpi, Illustrator 72 dpi).
+  Losse lijnen met gelijke uiteinden worden één omtrek. Staan er meer omtrekken in, dan kies je er één; een bladkader komt achteraan.
+- **Roteren** rond een as links, midden of rechts van de tekening. Een open lijn wordt naar de as toe gesloten. *Afstand tot as* is
+  voor een tekening van enkel de wand. **Extruderen** gaat langs Z; een gat in de omtrek telt niet mee.
+- Scherpe hoeken (knik groter dan 12°) zijn aan te klikken en af te ronden. Een voet die in het profiel getekend is, blijft deel van de vorm.
+- Voorbeelden: `voorbeelden/profiel-schaal.svg`, `voorbeelden/profiel-omtrek.svg`. Test: `node scripts/test-profiel.mjs`, in de browser `scripts/e2e/profiel.mjs`.
+
+## v2.9.1
+Voet onder een afgeronde onderkant van een gebogen profiel gaf "de voet past niet op de onderkant": opgelost.

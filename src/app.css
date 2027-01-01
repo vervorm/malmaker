@@ -136,6 +136,15 @@ label.mini input[type=number] { width: 46px; }
 .basisvormen button { flex: 1; }
 .basis .maten { display: flex; gap: 8px; }
 .basis .maten label { flex: 1; }
+.profielbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; font-size: 12px; }
+.profielbar .vast { margin: 0 0 0 auto; }
+.svgnaam { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+.svgnaam span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+svg.profiel { display: block; width: 100%; margin-bottom: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; touch-action: none; }
+svg.profiel .as { stroke: var(--muted); stroke-dasharray: 3 3; opacity: 0.6; }
+svg.profiel .omtrek { fill: var(--acc); fill-opacity: 0.18; fill-rule: nonzero; stroke: var(--acc); stroke-width: 1.5; stroke-linejoin: round; }
+svg.profiel .greep { fill: #fff; stroke: var(--acc); stroke-width: 2; cursor: grab; }
+svg.profiel .greep:active { fill: var(--acc); cursor: grabbing; }
 .rondbar { display: flex; align-items: center; gap: 12px; margin-top: 10px; height: 32px; }
 .rondbar button.on { background: var(--acc); color: #fff; border-color: var(--acc); }
 .rondbar input, .rondrij input { width: 70px; }
