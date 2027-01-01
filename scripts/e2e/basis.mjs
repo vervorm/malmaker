@@ -24,7 +24,7 @@ const klik = async (p) => {
 };
 await page.goto('http://localhost:4173/?debug'); await klaar();
 const maldelen = async (naam) => {
-  await page.click('.steps button >> nth=1'); await page.click('.topact button.primary'); await page.waitForSelector('tbody tr', { timeout: 240000 }); await klaar();
+  await page.click('.steps button >> nth=2'); await page.click('.topact button.primary'); await page.waitForSelector('tbody tr', { timeout: 240000 }); await klaar();
   const fout = (await page.$$eval('tbody tr', (t) => t.map((q) => q.querySelector('.cast')?.title || ''))).filter((t) => !/^gietbaar/.test(t));
   console.log(naam, await page.$$eval('tbody tr', (t) => t.length), 'unieke delen;', fout.length ? fout : 'alles gietbaar');
   await page.click('.steps button >> nth=0'); await page.waitForTimeout(400);

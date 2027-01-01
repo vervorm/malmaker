@@ -10,7 +10,7 @@ await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeo
 await page.setInputFiles('input[type=file] >> nth=0', '/tmp/cube-foot.step');
 await page.waitForSelector('.axis', { timeout: 60000 });
 await page.setInputFiles('input[accept=".json"]', '/tmp/cf.json'); await page.waitForTimeout(1500);
-await page.click('.steps button >> nth=1'); await page.click('.topact button.primary');
+await page.click('.steps button >> nth=2'); await page.click('.topact button.primary');
 await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTimeout(800);
 const rows = await page.$$eval('tbody tr', trs => trs.map(t => [...t.children].map(c=>c.textContent.trim()).join(' ') + ' | ' + (t.querySelector('.cast')?.title || '')));
 const [dl] = await Promise.all([page.waitForEvent("download"), page.click("text=Alle blokken op printplaat")]); console.log("FILE", dl.suggestedFilename()); await dl.saveAs("/tmp/plate.stl"); await page.waitForTimeout(500); console.log('MSG', await page.$eval('.platerow + p', e=>e.textContent).catch(()=>'-'));

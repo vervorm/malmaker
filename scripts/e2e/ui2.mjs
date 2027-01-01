@@ -9,7 +9,7 @@ await page.evaluate(() => localStorage.clear()); await page.reload();
 await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
 await page.setInputFiles('input[type=file] >> nth=0', process.argv[2]);
 await page.waitForSelector('.axis', { timeout: 60000 }); await page.waitForTimeout(800);
-await page.click('.steps button >> nth=1'); await page.waitForTimeout(500);
+await page.click('.steps button >> nth=2'); await page.waitForTimeout(500);
 await page.screenshot({ path: '/tmp/ui-open.png', clip: { x: 0, y: 0, width: 360, height: 1300 } });
 await page.click('text=Gesloten + gietgat'); await page.waitForTimeout(500);
 await page.screenshot({ path: '/tmp/ui-dicht.png', clip: { x: 0, y: 0, width: 360, height: 1300 } });

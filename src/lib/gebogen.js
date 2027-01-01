@@ -1,7 +1,8 @@
 // Patronen op gebogen wanden: een wand wordt een raster van punten met maten langs de bocht (mm).
 // Daaruit komen de uitsparing en de gebogen plaat (siliconen mal), of het reliëf op de kern (printmal).
 //   s = langs de bocht (beeld rechts), t = langs het profiel (beeld boven), n = in het gips.
-import { assembleWire, loft, makeBSplineApproximation, makeLine, measureArea, measureDistanceBetween, measureVolume } from 'replicad';
+import { assembleWire, loft, makeBSplineApproximation, makeBox, makeLine, makeVertex, measureArea, measureDistanceBetween, measureVolume } from 'replicad';
+import { losVanCel } from './geom.js';
 import { imageAxes } from './mother.js';
 import { sampler, withNormals } from './pattern.js';
 
@@ -55,7 +56,8 @@ export class Wand {
 // normaal in het midden van het vlak (niet in het zwaartepunt: dat ligt bij een bocht naast het vlak)
 const normaal = (f) => norm(f.normalAt(f.pointOnSurface(0.5, 0.5)).toTuple());
 // vlak van het maldeel -> rijen punten, rechts en boven zoals het beeld op de klei
-function vlakRaster(face, up) {
+// kant = 1: vlak van een maldeel (normaal wijst naar de klei); -1: vlak van de vorm zelf
+function vlakRaster(face, up, kant = 1) {
   let g = Array.from({ length: M + 1 }, (_, j) => Array.from({ length: M + 1 }, (_, i) => { const p = face.pointOnSurface(i / M, j / M), q = p.toTuple(); p.delete(); return q; }));
   let A = 0;
   for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
@@ -67,7 +69,7 @@ function vlakRaster(face, up) {
   if (Math.abs(dot(tu, up)) > Math.abs(dot(tv, up))) g = g[0].map((_, i) => g.map((r) => r[i]));
   const v = add(g[m + 1][m], g[m - 1][m], -1);
   if (dot(v, up) < 0) g.reverse();
-  const n = normaal(face).map((q) => -q);   // in het gips = van de klei weg
+  const n = normaal(face).map((q) => -kant * q);   // in het gips = van de klei weg
   if (dot(add(g[m][m + 1], g[m][m - 1], -1), cross(up, n)) < 0) g.forEach((r) => r.reverse());
   return g;
 }
@@ -86,18 +88,19 @@ const knik = (a, b, c) => Math.acos(Math.min(1, Math.max(-1, dot(norm(add(b, a, 
 
 // De wand waar een vlak van het maldeel bij hoort: het vlak zelf en wat er vloeiend op aansluit
 // (een vaas bestaat vaak uit meerdere vlakken boven elkaar). Een plat vlak blijft alleen. dir = losrichting.
-export function leesWand(shape, fi, dir, vorm) {
-  const faces = shape.faces, pull = dirVec(dir), n0 = normaal(faces[fi]);
+// Met kant = -1 is shape een stuk van de vorm zelf; vorm is dan een functie die zegt welke vlakken meetellen.
+export function leesWand(shape, fi, dir, vorm, kant = 1) {
+  const faces = shape.faces, pull = dir ? dirVec(dir) : null, n0 = normaal(faces[fi]);
   const up = Math.abs(n0[2]) > 0.8 ? [0, 1, 0] : [0, 0, 1];
-  const raakt = (f) => { try { return measureDistanceBetween(f, vorm) < 0.05; } catch { return false; } };
+  const raakt = typeof vorm === 'function' ? vorm : (f) => { try { return measureDistanceBetween(f, vorm) < 0.05; } catch { return false; } };
   if (!raakt(faces[fi])) return { ok: false, msg: 'dit vlak raakt de vorm niet' };
   let g;
-  try { g = vlakRaster(faces[fi], up); } catch { g = null; }
+  try { g = vlakRaster(faces[fi], up, kant); } catch { g = null; }
   if (!g) return { ok: false, msg: 'vlak heeft geen vier zijden' };
   const ids = [fi];
   const buren = faces[fi].geomType === 'PLANE' ? [] : faces.map((f, i) => i).filter((i) => i !== fi && measureArea(faces[i]) > 20 && raakt(faces[i]));
   const ras = new Map();
-  const van = (i) => { if (!ras.has(i)) { let q = null; try { q = vlakRaster(faces[i], up); } catch { /* geen raster */ } ras.set(i, q); } return ras.get(i); };
+  const van = (i) => { if (!ras.has(i)) { let q = null; try { q = vlakRaster(faces[i], up, kant); } catch { /* geen raster */ } ras.set(i, q); } return ras.get(i); };
   // eerst boven/onder, dan (als dat niets gaf) links/rechts
   const groei = (rand, lijn, plak) => {
     for (let door = true; door;) {
@@ -118,7 +121,7 @@ export function leesWand(shape, fi, dir, vorm) {
   groei((q, i) => at(q, i), (q) => kolom(q, M / 2), (a, b) => [...a, ...b.slice(1)]);
   if (ids.length === 1) groei((q, i) => kolom(q, i < 0 ? q[0].length + i : i), (q) => q[M / 2], (a, b) => a.map((r, j) => [...r, ...b[j].slice(1)]));
   const wand = new Wand(g);
-  const fout = wandLost(wand, pull);
+  const fout = pull ? wandLost(wand, pull) : '';
   return fout ? { ok: false, msg: fout } : { ok: true, wand, ids, up, pull };
 }
 // kan reliëf op deze wand in de losrichting weg? '' of de reden waarom niet
@@ -207,16 +210,57 @@ export function wandUitsparing(w, { margin, thick, undercut, up }) {
 
 // reliëfhoogte op (s, t): passend = beeld over de hele plaat, anders herhalen met een heel aantal per maldeel,
 // zodat het patroon op de naad aansluit op het volgende deel
-export function reliefOp(w, hm, { fit, tile, depth }, [s0, s1, t0, t1]) {
+export function reliefOp(w, hm, { fit, tile, depth, vanafHoek }, [s0, s1, t0, t1]) {
   const f = sampler(hm, !fit);
   if (fit) return (s, t) => depth * f((s - s0) / (s1 - s0), (t - t0) / (t1 - t0));
+  if (vanafHoek) return (s, t) => depth * f((s - s0) / tile, (t - t0) / (tile * hm.h / hm.w)); // vlakke plaat (siliconen): zie patternPlate
   const th = tile * hm.h / hm.w, nu = Math.max(1, Math.round(w.W / tile)), heel = w.H / th >= 0.75, nv = heel ? Math.max(1, Math.round(w.H / th)) : w.H / th;
   return (s, t) => depth * f(nu * s / w.W, nv * t / w.H);
 }
-// verplaatsing van het oppervlak. Uitlopend: in de losrichting, tot 45° van het midden de volle diepte en daarna
-// minder; zo blijft het altijd een hoogtekaart in de losrichting en kan er nooit iets haken.
-const C45 = Math.SQRT1_2;
-const duw = (q, h, pull) => (pull ? add(q.p, pull, h / Math.max(C45, dot(q.n, pull))) : add(q.p, q.n, h));
+// Uitlopend: volle diepte tot 45° van de losrichting, daarna afnemend tot nul op 80° (vlak bij de naad).
+// Het reliëf staat haaks op de wand; wat dan nog zou haken krijgt een schuinere flank aan de naadkant.
+const C45 = Math.SQRT1_2, C80 = 0.17;
+function uitlopen(P, N, D, pull) {
+  const nv = P.length, nu = P[0].length, lang = (a, b) => Math.hypot(...add(a, b, -1));
+  for (let j = 1; j < nv - 1; j++) for (let i = 1; i < nu - 1; i++) {
+    const n = N[j][i], c = Math.max(0, dot(n, pull)), af = add(add([0, 0, 0], n, c), pull, -1), l = Math.hypot(...af);   // af = langs de wand naar beneden
+    let d = D[j][i] * Math.min(1, Math.max(0, (c - C80) / (C45 - C80)));
+    // langs de rand van de plaat begint het reliëf niet steiler dan de losrichting
+    if (d > 0 && l > 1e-3) for (const q of [P[j][0], P[j][nu - 1], P[0][i], P[nv - 1][i]]) {
+      const a = lang(q, P[j][i]), k = dot(add(q, P[j][i], -1), af) / (a * l || 1);
+      if (k > 0.05) d = Math.min(d, 0.85 * a / k * c / l);
+    }
+    D[j][i] = d;
+  }
+}
+// Hoe diep elk punt van het oppervlak (raster van punten) in de schaduw ligt, gezien vanuit de losrichting (mm).
+// ruim = aantal rastercellen dat een punt zijdelings onder een overhang mag liggen zonder mee te tellen
+export function schaduw(X, pull, h = 0.15, start = 0, ruim = 0) {
+  const ax = pull.findIndex((v) => Math.abs(v) > 0.5), sg = Math.sign(pull[ax]), [u, v] = [0, 1, 2].filter((k) => k !== ax);
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const r of X) for (const p of r) { u0 = Math.min(u0, p[u]); u1 = Math.max(u1, p[u]); v0 = Math.min(v0, p[v]); v1 = Math.max(v1, p[v]); }
+  u0 -= h * (1 + start); v0 -= h * (1 + start);
+  const nu = Math.ceil((u1 - u0) / h) + 2, nv = Math.ceil((v1 - v0) / h) + 2, Z = new Float32Array(nu * nv).fill(-Infinity);
+  const drie = (a, b, c) => {
+    const x = [a, b, c].map((p) => (p[u] - u0) / h), y = [a, b, c].map((p) => (p[v] - v0) / h), z = [a, b, c].map((p) => sg * p[ax]);
+    const den = (y[1] - y[2]) * (x[0] - x[2]) + (x[2] - x[1]) * (y[0] - y[2]); if (Math.abs(den) < 1e-9) return;
+    for (let i = Math.ceil(Math.min(...x)); i <= Math.max(...x); i++) for (let j = Math.ceil(Math.min(...y)); j <= Math.max(...y); j++) {
+      const l0 = ((y[1] - y[2]) * (i - x[2]) + (x[2] - x[1]) * (j - y[2])) / den, l1 = ((y[2] - y[0]) * (i - x[2]) + (x[0] - x[2]) * (j - y[2])) / den, l2 = 1 - l0 - l1;
+      if (l0 < 0 || l1 < 0 || l2 < 0) continue;
+      const q = l0 * z[0] + l1 * z[1] + l2 * z[2]; if (q > Z[i * nv + j]) Z[i * nv + j] = q;
+    }
+  };
+  for (let j = 0; j < X.length - 1; j++) for (let i = 0; i < X[0].length - 1; i++) { const [a, b, c, d] = [X[j][i], X[j][i + 1], X[j + 1][i + 1], X[j + 1][i]]; drie(a, b, c); drie(a, c, d); }
+  return X.map((r) => r.map((p) => {
+    const i = Math.floor((p[u] - u0) / h), j = Math.floor((p[v] - v0) / h);
+    let m = Infinity;
+    for (let a = Math.max(0, i - ruim); a <= Math.min(nu - 1, i + 1 + ruim); a++) for (let b = Math.max(0, j - ruim); b <= Math.min(nv - 1, j + 1 + ruim); b++) m = Math.min(m, Z[a * nv + b]);
+    return Math.max(0, m - sg * p[ax]);
+  }));
+}
+
+// stappen met een smal randje (0,05 mm) waar het reliëf op nul begint
+const stappen = (a, b, d) => { const n = Math.max(2, Math.ceil((b - a) / d)); return [a, ...Array.from({ length: n + 1 }, (_, i) => a + 0.05 + (b - a - 0.1) * i / n), b]; };
 
 // gesloten mesh tussen het reliëf (voor) en een grover raster (achter)
 function schil(voor, achter) {
@@ -243,18 +287,31 @@ function schil(voor, achter) {
   return withNormals({ vertices: new Float32Array(V), triangles: new Uint32Array(T) });
 }
 
-// stappen met een smal randje (0,05 mm) waar het reliëf op nul begint
-const stappen = (a, b, d) => { const n = Math.max(2, Math.ceil((b - a) / d)); return [a, ...Array.from({ length: n + 1 }, (_, i) => a + 0.05 + (b - a - 0.1) * i / n), b]; };
-
 // hm = null: glad. pat = { fit, tile, depth, uitloop }
-// glad = verplaatsing waar geen reliëf is
-function voorkant(w, hm, pat, box, pull, max = 150000, glad = 0) {
+// voorkant van het reliëf. pull = losrichting bij uitlopend, null = overal even diep.
+// glad = verplaatsing waar geen reliëf is; binnen = punten blijven binnen de wand (naast de naad zit een ander deel)
+export function voorkant(w, hm, pat, box, pull, { max = 150000, glad = 0, binnen = false } = {}) {
   const [s0, s1, t0, t1] = box, d = hm ? Math.max(0.25, Math.sqrt((s1 - s0) * (t1 - t0) / max)) : 2;
-  const S = stappen(s0, s1, d), Q = stappen(t0, t1, d), h = hm ? reliefOp(w, hm, pat, box) : () => 0;
-  return Q.map((t, j) => S.map((s, i) => {
-    const d = i && j && i < S.length - 1 && j < Q.length - 1 ? h(s, t) : 0;
-    return duw(w.op(s, t), d > 0.02 ? d : glad, pull);
-  }));
+  const S = stappen(s0, s1, d), Q = stappen(t0, t1, d), h0 = hm ? reliefOp(w, hm, pat, box) : () => 0;
+  // gemiddelde over de rastercel: geen trapjes op schuine en ronde randen
+  const e = d / 3, h = (s, t) => { let q = 0; for (const a of [-e, 0, e]) for (const b of [-e, 0, e]) q += h0(Math.min(s1, Math.max(s0, s + a)), Math.min(t1, Math.max(t0, t + b))); return q / 9; };
+  const P = [], N = [], D = Q.map((t, j) => {
+    const r = S.map((s) => w.op(s, t)); P.push(r.map((q) => q.p)); N.push(r.map((q) => q.n));
+    return S.map((s, i) => (i && j && i < S.length - 1 && j < Q.length - 1 ? h(s, t) : 0));
+  });
+  if (hm && pull) uitlopen(P, N, D, pull);
+  let X = P.map((r, j) => r.map((p, i) => add(p, N[j][i], D[j][i])));
+  if (binnen) {
+    const a = [0, 1, 2].map((k) => P.reduce((q, r) => r.reduce((m, p) => Math.min(m, p[k]), q), Infinity)), b = [0, 1, 2].map((k) => P.reduce((q, r) => r.reduce((m, p) => Math.max(m, p[k]), q), -Infinity));
+    X = X.map((r) => r.map((p) => p.map((v, k) => (pull && Math.abs(pull[k]) > 0.5 ? v : Math.min(b[k], Math.max(a[k], v))))));
+  }
+  // wat in de schaduw ligt optillen; een opgetild punt kan zijn buren bedekken, dus enkele keren
+  const op = X.map((r) => r.map(() => false));
+  if (hm && pull) for (let keer = 0, diepst = 1; keer < 5 && diepst > 0.05; keer++) {
+    const S = schaduw(X, pull, 0.15, keer * 0.23); diepst = 0;
+    X = X.map((r, j) => r.map((p, i) => { const z = S[j][i]; if (z < 0.02) return p; diepst = Math.max(diepst, z); op[j][i] = true; return add(p, pull, z); }));
+  }
+  return X.map((r, j) => r.map((p, i) => (D[j][i] > 0.02 || op[j][i] || !glad ? p : add(P[j][i], N[j][i], glad))));
 }
 
 // losse gebogen plaat voor in de uitsparing van de siliconen mal (in de ruimte van het maldeel)
@@ -269,8 +326,44 @@ export function wandPlaat(w, hm, pat, { margin, clearance, thick, undercut, up, 
 // reliëf op de kern van de printmal: gaat 0,6 mm de kern in, altijd uitlopend. Waar geen reliëf is ligt het
 // 0,3 mm onder het kernvlak, zodat er geen twee vlakken samenvallen. pull = losrichting van de printmal
 export function kernRelief(w, hm, pat, pull) {
-  const box = [0, w.W, 0, w.H], voor = voorkant(w, hm, pat, box, pull, 250000, -0.3);
+  const box = [0, w.W, 0, w.H], voor = voorkant(w, hm, pat, box, pull, { max: 250000, glad: -0.3, binnen: true });
   const nx = Math.max(8, Math.ceil(w.W / 1.5)), ny = Math.max(4, Math.ceil(w.H / 1.5));
   const achter = Array.from({ length: ny + 1 }, (_, j) => Array.from({ length: nx + 1 }, (_, i) => { const q = w.op(w.W * i / nx, w.H * j / ny); return add(q.p, q.n, -0.6); }));
   return schil(voor, achter);
+}
+
+// voorbeeld op de vorm (stap 1). rand = vrije rand van de plaat; zonder patroon een dun vlak als markering
+export function vormRelief(w, hm, pat, pull, rand = 0) {
+  const box = [rand, w.W - rand, rand, w.H - rand], voor = voorkant(w, hm, pat, box, pat?.uitloop === false ? null : pull, { max: 150000, glad: hm ? -0.3 : 0.1 });
+  const ny = voor.length, nx = voor[0].length, V = [], T = [];
+  for (const r of voor) for (const p of r) V.push(...p);
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i; T.push(a, a + 1, a + nx + 1, a, a + nx + 1, a + nx); }
+  return withNormals({ vertices: new Float32Array(V), triangles: new Uint32Array(T) });
+}
+
+// Het vlak van de vorm rond een aangeklikt punt, begrensd door de snijvlakken. n = normaal bij het klikken (of null).
+// Geeft { ok, wand, ids, up, pull, dir, plat, sleutel, n }.
+export function vormVlak(vorm, seams, punt, n, floorOne = false) {
+  const bb = vorm.boundingBox.bounds, cel = [0, 1, 2].map((a) => {
+    const g = [bb[0][a] - 1, ...seams[a].filter((v) => v > bb[0][a] + 0.5 && v < bb[1][a] - 0.5).sort((x, y) => x - y), bb[1][a] + 1];
+    let i = 0; while (i < g.length - 2 && g[i + 1] < punt[a]) i++;
+    return { i, n: g.length - 1, van: g[i], tot: g[i + 1] };
+  });
+  const deel = vorm.clone().intersect(makeBox(cel.map((c) => c.van), cel.map((c) => c.tot))), faces = deel.faces;
+  // snijkanten zijn geen wand van de vorm
+  const snede = (f) => { if (f.geomType !== 'PLANE') return false; const c = f.pointOnSurface(0.5, 0.5).toTuple(), m = normaal(f); return cel.some((q, a) => Math.abs(m[a]) > 0.999 && (Math.abs(c[a] - q.van) < 0.01 || Math.abs(c[a] - q.tot) < 0.01)); };
+  const v = makeVertex(punt), mag = faces.map((f) => !snede(f));
+  let fi = -1, best = Infinity;
+  faces.forEach((f, i) => {
+    if (!mag[i]) return;
+    const d = measureDistanceBetween(v, f); if (d >= best - 1e-4) return;
+    if (n && f.geomType === 'PLANE' && dot(normaal(f), n) < 0.7) return;
+    best = d; fi = i;
+  });
+  if (fi < 0) return { ok: false, msg: 'geen vlak' };
+  const w = leesWand(deel, fi, null, (f) => !snede(f), -1);
+  if (!w.ok) return w;
+  const dir = losVanCel({ i: cel[0].i, j: cel[1].i, layer: cel[2].i, nx: cel[0].n, ny: cel[1].n, nz: cel[2].n, floorOne });
+  const vast = dir ? wandLost(w.wand, dirVec(dir)) : '', pull = dir && !vast ? dirVec(dir) : null;
+  return { ...w, pull, vast, plat: faces[fi].geomType === 'PLANE', sleutel: [...cel.map((c) => c.i), ...[...w.ids].sort((a, b) => a - b)].join(), n: w.wand.op(w.wand.W / 2, w.wand.H / 2).n };
 }

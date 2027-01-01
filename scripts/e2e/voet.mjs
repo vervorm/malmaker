@@ -14,7 +14,7 @@ const voet = (p) => p.$$eval('.voet input', (i) => i.map((x) => x.value).join('/
 const dims = (p) => p.$eval('section p.muted:has-text("Variant"), section p.muted', (e) => e.textContent);
 const fout = (p) => p.$$eval('.error, .err', (e) => e.map((x) => x.textContent).join());
 const gen = async (p, naam) => {
-  await p.click('.steps button >> nth=1'); await p.click('.topact button.primary'); await p.waitForSelector('table', { timeout: 240000 }); await idle(p);
+  await p.click('.steps button >> nth=2'); await p.click('.topact button.primary'); await p.waitForSelector('table', { timeout: 240000 }); await idle(p);
   const casts = await p.$$eval('tbody tr', (t) => t.map((q) => q.innerText.replace(/\s+/g, ' ') + ' | ' + (q.querySelector('.cast')?.title || '')));
   console.log(naam, casts.length, 'uniek\n  ' + casts.join('\n  ')); await p.waitForTimeout(500);
 };

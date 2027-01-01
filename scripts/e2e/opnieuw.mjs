@@ -10,7 +10,8 @@ const logs = []; page.on('pageerror', (e) => logs.push('PAGEERR ' + e.message));
 const klaar = async () => { await page.waitForTimeout(150); await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 240000 }); await page.waitForTimeout(400); };
 const klik = async (t) => { await page.click(`button:text-is("${t}")`); await klaar(); };
 const variant = () => page.$eval('p.muted:has-text("Variant")', (e) => e.textContent.trim());
-const stap = (n) => page.click(`.steps button >> nth=${n - 1}`);
+// 1 vlakken, 2 maldelen, 3 moedermallen (de tab Patronen zit ertussen)
+const stap = (n) => page.click(`.steps button >> nth=${n > 1 ? n : 0}`);
 const wand = () => page.inputValue('label:has-text("Wanddikte") input');
 const vlakken = () => page.$$eval('.plane', (r) => r.length);
 const zetVlak = async () => { await page.click('.axis[data-a="0"] button:has-text("+ Vlak")'); await page.waitForTimeout(500); assert.equal(await vlakken(), 1); };
@@ -18,7 +19,7 @@ const leeg = async () => {
   assert.equal(await page.$('p.muted:has-text("Variant")'), null);
   assert.equal(await page.$('.axis'), null);
   assert.equal(await page.$$eval('.basisvormen .on', (b) => b.length), 0);
-  assert.ok(await page.isDisabled('.steps button >> nth=1'));
+  assert.ok(await page.isDisabled('.steps button >> nth=2'));
   assert.deepEqual(await page.evaluate(() => { const v = window.__viewer; return [v.vormGroup, v.pieceGroup, v.planeGroup, v.dimGroup].map((g) => g?.children.length || 0); }), [0, 0, 0, 0]);
 };
 await page.goto('http://localhost:4173/?debug'); await klaar();

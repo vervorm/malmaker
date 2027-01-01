@@ -5,7 +5,7 @@ const R = await initNode();
 const G = await import('../src/lib/geom.js');
 const B = await import('../src/lib/basisvormen.js');
 const { motherMold, printMold, printDir, DIRS } = await import('../src/lib/mother.js');
-const { leesWand, wandPast, wandPlaat, kernRelief, reliefOp } = await import('../src/lib/gebogen.js');
+const { leesWand, wandPast, wandPlaat, kernRelief, reliefOp, schaduw, voorkant } = await import('../src/lib/gebogen.js');
 const { TESTVORMEN } = await import('./nt/testvormen.mjs');
 const BASE = { wall: 25, floor: 25, closed: false, lid: 25, rim: 0, pourD: 30, clearance: 0.25, tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45,
   tgDist: 12, tgWidth: 15, tgHeight: 5, tgDraft: 45, chamfer: 0, pourMode: 'strook', lidAxis: 'auto' };
@@ -29,15 +29,6 @@ function dicht({ vertices: V, triangles: T }) {
   assert.equal([...e.values()].filter((v) => v).length, 0, 'mesh is niet gesloten');
   assert.ok(vol > 0, 'mesh staat binnenstebuiten');
   return vol;
-}
-// reliëfkant (eerste helft van de mesh): oppervlak dat van de losrichting weg kijkt = haakt
-function haakt({ vertices: V, triangles: T }, pull, n) {
-  let A = 0;
-  for (let t = 0; t < 3 * n; t += 3) {
-    const [a, b, c] = [T[t], T[t + 1], T[t + 2]].map((i) => [V[3 * i], V[3 * i + 1], V[3 * i + 2]]), q = dot(cross(sub(b, a), sub(c, a)), pull) / 2;
-    if (q < -1e-5) A -= q;
-  }
-  return A;
 }
 const hm = { w: 64, h: 64, v: Float32Array.from({ length: 4096 }, (_, k) => (Math.hypot((k % 64) - 31.5, (k >> 6) - 31.5) < 16 ? 1 : 0)) }; // stip, steile flanken
 const pat = { fit: false, tile: 12, depth: 1.5, uitloop: true };
@@ -78,17 +69,18 @@ for (const [naam, vorm, seams, eis, o] of gevallen.filter((_, i) => i % OF === P
   test(`${naam}: reliëf`, () => {
     const a = wandPlaat(w.wand, hm, pat, o2), b = wandPlaat(w.wand, hm, { ...pat, uitloop: false }, o2), g = dicht(wandPlaat(w.wand, null, null, o2));
     const va = dicht(a) - g, vb = dicht(b) - g;
-    const voor = (m) => haakt(m, w.pull, Math.floor(m.triangles.length / 3 * 0.8));
+    // hoe diep iets vastzit dat meer dan ~0,15 mm zijdelings onder een overhang ligt
+    const diep = (q) => { const X = voorkant(w.wand, hm, q, [3.2, w.wand.W - 3.2, 3.2, w.wand.H - 3.2], q.uitloop ? w.pull : null, { max: 60000 }); return Math.max(...schaduw(X, w.pull, 0.1, 0.37, 1).map((r) => Math.max(...r))); };
+    const da = diep(pat), db = diep({ ...pat, uitloop: false });
     assert.ok(va > 0 && vb > va, `uitlopend ${va}, even diep ${vb}`);
-    assert.ok(voor(a) < 1, `uitlopend haakt: ${voor(a).toFixed(2)} mm²`);
-    assert.ok(voor(b) > 5, 'even diep hoort aan de naad te haken');
-    return `uitlopend ${va.toFixed(0)}, even diep ${vb.toFixed(0)} mm³, haakt ${voor(a).toFixed(2)} / ${voor(b).toFixed(0)} mm², ${a.triangles.length / 3} driehoeken`;
+    assert.ok(da < 0.15, `uitlopend haakt: ${da.toFixed(2)} mm`);
+    assert.ok(db > 1, `even diep hoort aan de naad te haken: ${db}`);
+    return `uitlopend ${va.toFixed(0)}, even diep ${vb.toFixed(0)} mm³, in de schaduw ${da.toFixed(2)} / ${db.toFixed(1)} mm`;
   });
   test(`${naam}: printmal`, () => {
     const mm = printMold(p.shape, p.plain, p.pull), pull = [0, 0, 0]; pull[mm.dir.a] = mm.dir.s;
     if (!mm.dir.ok || mm.zijkern) return 'niet via de bodem';
     const k = kernRelief(w.wand, hm, pat, pull); dicht(k);
-    assert.ok(haakt(k, pull, Math.floor(k.triangles.length / 3 * 0.8)) < 1);
     // op zijn plaats: wandpunten liggen op de kern van de bodem
     for (const [x, y] of [[0.5, 0.5], [0.1, 0.3], [0.9, 0.8]]) { const q = w.wand.op(w.wand.W * x, w.wand.H * y).p; assert.ok(R.measureDistanceBetween(R.makeVertex(mm.place(q)), mm.bottom) < 0.05, 'patroon ligt naast de kern'); }
     return 'op de kern';

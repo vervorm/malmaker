@@ -148,9 +148,10 @@ https://vervorm.github.io/malmaker/ wordt bij elke push naar main automatisch ge
 Eenmalig nodig: Settings → Pages → Source: "GitHub Actions".
 
 ## Patronen (wandvariaties)
-Stap 3, kaart Patronen:
-- "+ patroon": laad een of meer hoogtekaarten (PNG/JPG, wit = hoog op de klei). Per patroon: naam, diepte, "passend" (beeld precies over de plaat) of herhalen met een breedte (mm).
-- "Wand aanduiden": klik in de 3D-mal op een wand aan de holtekant (plat en rechthoekig, of gebogen, zie v2.12.0; raakt de vorm). Meteen verschijnt B × H (mm) = het zichtbare patroonvlak op de klei; stem je PNG daarop af. Kies per wand het patroon. Eén wand per uniek maldeel.
+Tab 2, Patronen (mag je overslaan):
+- "+ patroon": laad een of meer hoogtekaarten (PNG/JPG, wit = hoog op de klei). Per patroon: naam, diepte, "passend" (beeld precies over het vlak) of herhalen met een breedte (mm).
+- Klik een vlak aan op de vorm. Het vlak loopt tot aan de snijvlakken; het patroon staat er meteen op. B × H (mm) = het zichtbare patroonvlak op de klei; stem je PNG daarop af. Nog een vlak = nog eens klikken, per vlak een eigen patroon of blanco.
+- Verplaats je een snijvlak, dan volgt het patroonvlak. Moedermallen zoekt bij elk vlak het juiste maldeel; per uniek maldeel kan er één wand een patroon krijgen.
 - Het beeld staat op de klei zoals je het tekent: boven = boven (vloer: boven = +Y), van buiten bekeken.
 - De master krijgt op die wand een verhoging met achtersnede, de siliconen mal dus een uitsparing. Per aangeduide wand exporteert de app een plaat voor elk toegevoegd patroon (`<deel>-patroonplaat-<patroon>-x<n>.stl`) plus een vlakke `<deel>-patroonplaat-blanco-x<n>.stl` voor gladde wanden. Patroon "blanco" in de tabel = uitsparing met vlakke plaat.
 - Instellingen: Plaatdikte, Rand, Speling plaat (rondom kleiner dan de uitsparing), Achtersnede.
@@ -281,10 +282,14 @@ instellingenbestanden blijven werken: het raster wordt de extrusie-afstand, extr
 Controle: `scripts/e2e/vlakken.mjs`.
 
 ## v2.12.0: patronen op gebogen wanden
-- "Wand aanduiden" werkt ook op gebogen wanden (cilinder, kegel, vaas, profiel). Vlakken die vloeiend boven of naast elkaar aansluiten, horen samen bij de wand; een afronding onder 15 mm niet. B is de lengte langs de bocht (op het breedste punt), H langs het profiel.
+- Patronen kunnen ook op gebogen wanden (cilinder, kegel, vaas, profiel). Vlakken die vloeiend boven of naast elkaar aansluiten, horen samen bij de wand; een afronding onder 15 mm niet. B is de lengte langs de bocht (op het breedste punt), H langs het profiel.
 - Siliconen: losse gebogen plaat in een uitsparing, met achtersnede aan onder- en bovenrand. De plaat staat in de export rechtop.
 - Printmal: patroon (ook op vlakke wanden) op de kern van de bodem, zonder rand. Per patroon een eigen bodem `printmal/<deel>-bodem-<patroon>.stl`, naast de gladde `<deel>-bodem.stl`. Bodem en reliëf zijn twee overlappende lichamen in één STL; de slicer voegt ze samen.
-- "uitlopend" per patroon: volle diepte tot 45° van het midden, daarna afnemend naar de naad. Het reliëf is dan een hoogtekaart in de losrichting en haakt nooit. Uit = overal even diep, dat haakt aan de naad. Printmal: altijd uitlopend.
+- Het reliëf staat haaks op de wand. "uitlopend" per patroon: volle diepte tot 45° van het midden, daarna afnemend tot nul op 80° (vlak bij de naad); flanken die zouden haken worden schuiner. Uit = overal even diep, dat haakt aan de naad. Printmal: altijd uitlopend.
 - Herhalen op een gebogen wand (en in de printmal): de breedte wordt afgerond op een heel aantal per maldeel, zodat het patroon op de naad aansluit.
 - Geen patroon: gesloten ring (eerst over X of Y snijden), bocht krapper dan de plaatdikte, of printmal waarvan de holtevorm aan een zijwand zit.
 - Code: `src/lib/gebogen.js`. Controle: `node scripts/test-gebogen.mjs` en `scripts/e2e/gebogen.mjs`.
+
+## v2.13.0: tab Patronen
+- Vier tabs: Vlakken, Patronen, Maldelen, Moedermallen. De kaart Patronen en "Wand aanduiden" zijn weg uit Moedermallen; Plaatdikte, Rand, Speling plaat en Achtersnede staan nu in de tab Patronen.
+- Code: `vormVlak` en `vormRelief` in `src/lib/gebogen.js`. Controle: `scripts/e2e/patronen.mjs`.

@@ -21,11 +21,11 @@ const in3d = async (p) => {
 const foto = (n) => page.screenshot({ path: `${uit}/profiel-${n}.png` });
 const mallen = async (naam, assen) => {
   for (const a of assen) { await page.click(`.axis[data-a="${a}"] button:has-text("+ Vlak")`); await page.waitForTimeout(500); }
-  await page.click('.steps button >> nth=1'); await page.click('.topact button.primary'); await page.waitForSelector('tbody tr', { timeout: 240000 }); await klaar();
+  await page.click('.steps button >> nth=2'); await page.click('.topact button.primary'); await page.waitForSelector('tbody tr', { timeout: 240000 }); await klaar();
   const slecht = (await page.$$eval('tbody tr', (t) => t.map((q) => q.querySelector('.cast')?.title || ''))).filter((t) => !/^gietbaar/.test(t));
   console.log(naam, await page.$$eval('tbody tr', (t) => t.length), 'unieke delen;', slecht.length ? slecht : 'alles gietbaar', await fout());
   await foto(naam + '-maldelen');
-  await page.click('.steps button >> nth=2'); await klaar(); await page.click('.topact button.primary'); await klaar();
+  await page.click('.steps button >> nth=3'); await klaar(); await page.click('.topact button.primary'); await klaar();
   console.log(naam, 'moedermallen', await fout() || 'ok'); await foto(naam + '-moedermallen');
   await page.click('.steps button >> nth=0'); await page.waitForTimeout(400);
 };
@@ -95,7 +95,7 @@ if (deel === 'voet') { // afgeronde onderkant met een voetring, doormidden gesne
   await klik('Randen afronden'); await page.evaluate(() => { const v = window.__viewer; v.camera.position.set(60, -250, -120); v.controls?.update(); }); await page.waitForTimeout(300);
   await in3d([0, 0, 0]); assert.deepEqual(await groepen(), ['5:1 rand']); await klik('Klaar');
   assert.equal(await page.locator('.voet .warn').count(), 0); assert.equal(await variant(), '80 × 80 × 142 mm'); await foto('voet');
-  await page.click('.steps button >> nth=1'); await page.click('.topact button.primary'); await page.waitForSelector('tbody tr', { timeout: 240000 }); await klaar();
+  await page.click('.steps button >> nth=2'); await page.click('.topact button.primary'); await page.waitForSelector('tbody tr', { timeout: 240000 }); await klaar();
   const t = await page.$$eval('tbody tr', (r) => r.map((q) => q.querySelector('.cast')?.title || '')); console.log('voet', t.length, 'unieke delen;', t.filter((q) => !/^gietbaar/.test(q)), await fout()); await foto('voet-maldelen');
 }
 console.log('fouten:', logs.length ? logs.join('\n') : 'geen');
