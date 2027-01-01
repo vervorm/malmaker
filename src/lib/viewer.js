@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 
 export function meshToGeometry(m) {
   const g = new THREE.BufferGeometry();
@@ -440,6 +443,47 @@ export class Viewer {
     } else this.camera.position.copy(c.clone().add(new THREE.Vector3(1.1, -1.6, 1.1).multiplyScalar(size * k)));
     this.grid.position.set(c.x, c.y, bb.min[2] - 0.01);
   }
+  // ---- randen aanklikken (afronden) ----
+  // list = [{key, pts, aan}] of null; bijPunt(p) geeft de randen van het aangeklikte vlak; onRanden(keys) bij een klik
+  setRanden(list, bijPunt = null, onRanden = null) {
+    if (!this.randGroup) { this.randGroup = new THREE.Group(); this.scene.add(this.randGroup); }
+    for (const c of [...this.randGroup.children]) { this.randGroup.remove(c); c.geometry.dispose(); c.material.dispose(); }
+    this.randen = list; this.bijPunt = bijPunt; this.onRanden = onRanden;
+    this.renderer.domElement.style.cursor = '';
+    for (const r of list || []) {
+      const l = new Line2(new LineGeometry().setPositions(r.pts.flat()), new LineMaterial({ linewidth: 4 }));
+      l.userData = r; l.renderOrder = 5;
+      this.randGroup.add(l);
+    }
+    this._hoverRanden([]);
+  }
+  _hoverRanden(keys) {
+    for (const l of this.randGroup.children) {
+      const h = keys.includes(l.userData.key);
+      l.material.color.set(h ? 0xff2d78 : l.userData.aan ? 0x2f6f5e : 0x1d4ed8);
+      l.material.linewidth = h ? 6 : 4;
+    }
+    this.renderer.domElement.style.cursor = keys.length ? 'pointer' : '';
+  }
+  // dicht bij een zichtbare rand: die rand; anders alle randen van het vlak onder de muis
+  _randHit(e) {
+    const { r } = this._ndc(e), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const scherm = (p) => { const v = new THREE.Vector3(...p).project(this.camera); return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height]; };
+    let best = null, bd = 9;
+    for (const rd of this.randen) {
+      const S = rd.pts.map(scherm);
+      for (let i = 0; i < S.length - 1; i++) {
+        const [ax, ay] = S[i], dx = S[i + 1][0] - ax, dy = S[i + 1][1] - ay;
+        const t = Math.max(0, Math.min(1, ((mx - ax) * dx + (my - ay) * dy) / (dx * dx + dy * dy || 1)));
+        const d = Math.hypot(ax + t * dx - mx, ay + t * dy - my);
+        if (d >= bd || this._occluded(rd.pts[i].map((v, k) => v + t * (rd.pts[i + 1][k] - v)))) continue;
+        bd = d; best = rd.key;
+      }
+    }
+    if (best) return [best];
+    const p = this._surfaceHit(e);
+    return p ? this.bijPunt(p) : [];
+  }
   // ---- snappunten ----
   setSnaps(snaps) {
     this._clear(this.snapGroup);
@@ -475,10 +519,12 @@ export class Viewer {
     return best;
   }
   _occluded(p) {
-    const target = new THREE.Vector3(...p);
-    const dir = target.clone().sub(this.camera.position);
+    const target = new THREE.Vector3(...p), cam = this.camera;
+    // iso: evenwijdige kijkstralen, dus vanaf ver achter het punt langs de kijkrichting
+    const dir = cam.isOrthographicCamera ? cam.getWorldDirection(new THREE.Vector3()).multiplyScalar(5000) : target.clone().sub(cam.position);
     const dist = dir.length();
-    this.raycaster.set(this.camera.position, dir.normalize());
+    this.raycaster.set(target.clone().sub(dir), dir.clone().normalize());
+    this.raycaster.camera = cam;
     const hit = this.raycaster.intersectObjects(this.vormGroup.children.filter((c) => c.isMesh), false)[0];
     return hit && hit.distance < dist - 0.3;
   }
@@ -495,6 +541,7 @@ export class Viewer {
     return hit ? hit.point.toArray().map((v) => Math.round(v * 10) / 10) : null;
   }
   _move(e) {
+    if (this.randen && !this.onPick) { if (!e.buttons) this._hoverRanden(this._randHit(e)); return; }
     if (!this.onPick || !this.snapMarker) return;
     const s = e.shiftKey ? null : this._nearestSnap(e, 10);
     const scale = this.camera.position.distanceTo(this.controls.target) / 250;
@@ -532,6 +579,7 @@ export class Viewer {
       if (p) this.onPick(p, 'oppervlak');
       return;
     }
+    if (this.randen) { const keys = this._randHit(e); if (keys.length) this.onRanden(keys); return; }
     if (this.onSelect && this.pieceGroup.visible && this.pieces.length) {
       const hit = this.raycaster.intersectObjects(this.pieces.map((g) => g.userData.mesh), false)[0];
       this.onSelect(hit ? hit.object.userData.piece : null, hit);

@@ -1,4 +1,4 @@
-// Eenvoudige testvormen (Steven 14 dec): met één klik laden, zonder STEP-bestand. Basis op z = 0, midden op de oorsprong.
+// Vaste vormen (R5) voor de controles in Node; de app zelf gebruikt src/lib/basisvormen.js.
 import { makeBaseBox, makeCylinder, drawRoundedRectangle, draw } from 'replicad';
 
 const rond = (s, r = 5) => { try { return s.fillet(r); } catch { return s; } };
@@ -15,8 +15,3 @@ export const TESTVORMEN = [
     },
   },
 ];
-export function testvorm(id) {
-  const t = TESTVORMEN.find((q) => q.id === id);
-  const shape = t.make();
-  return new File([shape.blobSTEP()], `test-${t.id}.step`, { type: 'application/step' });
-}

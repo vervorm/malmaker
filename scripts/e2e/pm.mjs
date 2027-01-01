@@ -8,7 +8,7 @@ await page.goto('http://localhost:4173/');
 await page.evaluate(() => localStorage.clear()); await page.reload();
 await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
 const src = process.argv[2] || '/tmp/cube-foot.step';
-if (src.startsWith('tv:')) await page.click(`.testvormen button:has-text("${src.slice(3)}")`); else await page.setInputFiles('input[type=file] >> nth=0', src);
+if (src.startsWith('tv:')) await page.click(`.basisvormen button:has-text("${src.slice(3)}")`); else await page.setInputFiles('input[type=file] >> nth=0', src);
 await page.waitForSelector('.axis', { timeout: 60000 });
 await page.setInputFiles('input[accept=".json"]', process.argv[3] || '/tmp/cf.json'); await page.waitForTimeout(1500);
 await page.click('.steps button >> nth=1'); await page.click('.topact button.primary');

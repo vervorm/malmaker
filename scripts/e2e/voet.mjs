@@ -46,10 +46,13 @@ async function v3(map) {
 }
 async function rond(naam) {
   const p = await open();
-  await p.click(`button:has-text("${naam}")`); await p.waitForSelector('.voet'); await idle(p);
+  if (naam === 'Stadion') await p.setInputFiles('input[type=file] >> nth=0', 'voorbeelden/stadion-160x80x60-R5.step');
+  else await p.click(`button:has-text("${naam === 'Conisch' ? 'Cilinder' : naam}")`);
+  if (naam === 'Conisch') { await p.locator('.basis input').nth(1).fill('130'); await p.keyboard.press('Enter'); await p.waitForTimeout(800); }
+  await p.waitForSelector('.voet'); await idle(p);
   await p.click('.voet button:has-text("Ring")'); await p.waitForTimeout(2000);
   await gen(p, naam + ' met voet');
   await p.screenshot({ path: `/tmp/voet-${naam}.png` });
 }
-await Promise.all([...(process.env.ENKEL && process.env.ENKEL !== 'rond' ? [] : ['Cilinder', 'Beker', 'Stadion'].map(rond)), process.env.ENKEL ? null : kubus(), process.argv[2] && process.env.ENKEL !== 'rond' ? v3(process.argv[2]) : null]);
+await Promise.all([...(process.env.ENKEL && process.env.ENKEL !== 'rond' ? [] : ['Cilinder', 'Conisch', 'Stadion'].map(rond)), process.env.ENKEL ? null : kubus(), process.argv[2] && process.env.ENKEL !== 'rond' ? v3(process.argv[2]) : null]);
 await browser.close();

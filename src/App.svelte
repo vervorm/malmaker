@@ -8,7 +8,7 @@
   import { castAnalysis, motherMold, printMold, motherEstimate, wallInfo, DIRS } from './lib/mother.js';
   import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
   import { saveLast, loadLast } from './lib/lastfile.js';
-  import { TESTVORMEN, testvorm } from './lib/testvormen.js';
+  import { BASISVORMEN, MAAT_MIN, MAAT_MAX, nieuweBasis, leesBasis, randen, randenBijPunt, wisselRanden, maakBasis, verplaats } from './lib/basisvormen.js';
   import { VOET_DEFAULTS, addVoet, splitVoet, voetNaden } from './lib/voet.js';
 
   const AX = ['X', 'Y', 'Z'];
@@ -116,6 +116,7 @@
     if (n === step) return;
     saveLast({ step: n });
     if (step === 3 && view === 'master') closeMasters();
+    rondModus = false;
     if (picking) cancelPick();   // naar een andere stap = klaar met punten/vlakken aanduiden
     step = n;
     // stap 1 = vlakken: maldelen weg, vlakken en zones terug; stap 2/3 = maldelen tonen
@@ -165,7 +166,7 @@
     });
   });
   function saveSettingsFile() {
-    const data = { malmaker: 1, bestand: fileName, ...shapeSettings(), mal: $state.snapshot(mold) };
+    const data = { malmaker: 1, bestand: fileName, ...(basis ? { basis: $state.snapshot(basis) } : {}), ...shapeSettings(), mal: $state.snapshot(mold) };
     download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${fileName || 'mal'}.malmaker.json`);
   }
   async function loadSettingsFile(file) {
@@ -174,6 +175,8 @@
       const data = JSON.parse(await file.text());
       if (data.mal) mold = { ...MOLD_DEFAULTS, ...migrateMal(data.mal) };
       mold.pourAt = null;
+      const bv = leesBasis(data.basis);
+      if (bv) await openBasis(bv);
       if (data.voet) voet = { ...VOET_DEFAULTS, ...data.voet };
       if (data.assen && hasBase) { applyAxes(data.assen); clearMold(); refreshVariant(); }
       restoredMsg = `Instellingen geladen uit ${file.name}` + (data.bestand && data.bestand !== fileName ? ` (gemaakt voor ${data.bestand})` : '');
@@ -227,13 +230,14 @@
   // ---------- bestand ----------
   async function onFile(file, restore = null) {
     if (!file) return;
-    if (!restore) await saveLast({ name: file.name, data: await file.arrayBuffer(), solid: null, mold: false, step: 1 });
+    if (!restore) await saveLast({ name: file.name, data: await file.arrayBuffer(), basis: null, solid: null, mold: false, step: 1 });
     await work('STEP-bestand inlezen…', async () => {
       const ext = file.name.toLowerCase().split('.').pop();
       const shape = ext === 'stl' ? await importSTL(file) : await importSTEP(file);
       solids = G.solidsOf(shape);
       if (!solids.length) throw new Error('geen volumelichaam (solid) gevonden in het bestand');
       fileName = file.name.replace(/\.[^.]+$/, '');
+      basis = null; rondModus = false;
       solidList = solids.map((s, i) => {
         const b = G.bounds(s);
         const d = [0, 1, 2].map((a) => Math.round((b.max[a] - b.min[a]) * 10) / 10);
@@ -246,12 +250,94 @@
   // herladen: laatste vorm opnieuw inlezen, en de maldelen opnieuw genereren als die er waren
   async function restoreLast() {
     const L = await loadLast();
-    if (!L?.data) return;
-    await onFile(new File([L.data], L.name), L);
+    const bv = leesBasis(L?.basis);
+    if (bv) await openBasis(bv, L);
+    else if (L?.data) await onFile(new File([L.data], L.name), L);
     if (!hasBase) return;
     if (L.mold) { step = 2; showMold = true; await generate(); if (moldInfo && L.step === 3) goStep(3); }
     else if (L.step === 2) goStep(2);
   }
+
+  // ---------- basisvormen (Steven 1 jan 2027): scherp, maten instelbaar, randen aanklikken om af te ronden ----------
+  let basis = $state(null);       // { id, maten, rand } of null bij een eigen bestand
+  let rondModus = $state(false);  // randen aanklikken
+  let rondR = $state(5);
+  const basisPer = {};            // laatste stand per basisvorm, om heen en weer te kunnen wisselen
+  let basisDef = $derived(basis && BASISVORMEN.find((v) => v.id === basis.id));
+  let rondGroepen = $derived.by(() => {
+    const g = new Map();
+    for (const [k, r] of Object.entries(basis?.rand || {})) g.set(r, [...(g.get(r) || []), k]);
+    return [...g].sort((p, q) => p[0] - q[0]);
+  });
+  async function kiesBasis(id) {
+    if (basis?.id === id) return;
+    await openBasis(basisPer[id] || nieuweBasis(id));
+  }
+  async function openBasis(b, restore = null) {
+    await work('Basisvorm maken…', async () => {
+      const s = maakBasis(b);
+      if (!restore) await saveLast({ name: `${b.id}.step`, data: null, basis: b, solid: 0, mold: false, step: 1 });
+      solids = [s]; solidList = [{ i: 0, label: '#1' }];
+      fileName = b.id; basis = b; basisPer[b.id] = b; rondModus = false;
+      selectSolid(0);
+    });
+  }
+  // maat of afronding gewijzigd: vorm opnieuw maken, snijvlakken en herhalingen blijven staan
+  function wijzigBasis(nieuw) {
+    error = '';
+    let s;
+    try { s = maakBasis(nieuw); } catch (e) { error = e.message || String(e); return; }
+    basis = nieuw; basisPer[nieuw.id] = nieuw;
+    solids = [s]; base = s;
+    const an = G.analyzeShape(base), oud = axisInfo;
+    suggestions = G.suggestPlanes(base, an);
+    axisInfo = an.axes.map((a) => ({ min: a.min, max: a.max }));
+    axes.forEach((ax, a) => {
+      const nu = axisInfo[a], planes = [];
+      for (const pl of ax.planes) {
+        const pos = verplaats(pl.pos, oud[a], nu);
+        if (pos <= nu.min + 0.5 || pos >= nu.max - 0.5 || planes.some((q) => Math.abs(q.pos - pos) < 0.05)) continue;
+        const np = { ...newPlane(pos), count: pl.count }; validate(a, np); planes.push(np);
+      }
+      setPlanes(a, planes);
+      if (ax.extra.trim()) ax.extra = ax.extra.split(/[;, ]+/).filter(Boolean).map((v) => (Number.isFinite(Number(v)) ? verplaats(Number(v), oud[a], nu) : v)).join('; ');
+    });
+    shapeKey = keyFor(0);
+    saveLast({ name: `${nieuw.id}.step`, data: null, basis: $state.snapshot(nieuw), solid: 0 });
+    clearMold();
+    refreshVariant();
+  }
+  function zetMaat(k, el) {
+    const v = Math.round(Number(el.value) * 100) / 100;
+    if (v >= MAAT_MIN && v <= MAAT_MAX && v !== basis.maten[k]) wijzigBasis({ ...$state.snapshot(basis), maten: { ...$state.snapshot(basis).maten, [k]: v } });
+    el.value = basis.maten[k]; // geweigerde waarde terugzetten
+  }
+  const zetRand = (rand) => wijzigBasis({ ...$state.snapshot(basis), rand });
+  function klikRanden(keys) {
+    const r = Math.round(Number(rondR) * 100) / 100;
+    if (r > 0 && keys.length) zetRand(wisselRanden($state.snapshot(basis).rand, keys, r));
+  }
+  function zetGroep(keys, el, r0) {
+    const r = Math.round(Number(el.value) * 100) / 100, rand = { ...$state.snapshot(basis).rand };
+    if (r > 0 && r !== r0) { for (const k of keys) rand[k] = r; zetRand(rand); }
+    if (el.isConnected) el.value = basis.rand[keys[0]] ?? r0;
+  }
+  function wisGroep(keys) {
+    const rand = { ...$state.snapshot(basis).rand };
+    for (const k of keys) delete rand[k];
+    zetRand(rand);
+  }
+  function wisselRondModus() {
+    if (picking) cancelPick();
+    rondModus = !rondModus;
+    refreshVariant(false);
+  }
+  function toonRanden() {
+    if (!rondModus || !basis) { viewer.setRanden(null); return; }
+    const b = $state.snapshot(basis);
+    viewer.setRanden(randen(b).map((r) => ({ ...r, aan: !!b.rand[r.key] })), (p) => randenBijPunt(b, p), klikRanden);
+  }
+
   function onDrop(e) { e.preventDefault(); onFile(e.dataTransfer.files[0]); }
 
   function selectSolid(i) {
@@ -329,6 +415,7 @@
   let hoverSnap = $state('');
   function startPick(mode) {
     if (!base || !variant) return;
+    if (rondModus) wisselRondModus();
     picking = true; pickPts = []; hoverSnap = '';
     if (mode.type === 'face') {
       pickMsg = 'Klik op een vlak van de vorm (plat en evenwijdig aan XY, YZ of XZ). Het snijvlak komt in dat vlak. Klik verder voor meer vlakken, of Klaar.';
@@ -491,15 +578,18 @@
       metVoetNaden(body, seams);
       gapWarn = {};
       for (const c of cuts) if (c.kind === 'dup') { const d = G.sectionDiff(base, c.axis, c.a, c.b); if (d > 0.01) gapWarn[`${c.axis}:${c.a}`] = Math.round(d * 100); }
-      const bb = G.bounds(variant);
-      vormBB = { min: [...bb.min], max: [...bb.max] };
-      const m = variant.mesh({ tolerance: 0.1, angularTolerance: 0.2 });
-      const e = variant.meshEdges({ tolerance: 0.1, angularTolerance: 0.2 });
+      // bij het afronden de basisvorm zelf tonen, zonder herhalingen en vlakken
+      const toon = rondModus ? base : variant;
+      const bb = G.bounds(variant), tb = G.bounds(toon);
+      vormBB = { min: [...tb.min], max: [...tb.max] };
+      const m = toon.mesh({ tolerance: 0.1, angularTolerance: 0.2 });
+      const e = toon.meshEdges({ tolerance: 0.1, angularTolerance: 0.2 });
       viewer.setVorm(m, e, { opacity: moldPieces.length && showMold ? 0.35 : 1 });
       const planes = [];
       seams.forEach((s, a) => s.forEach((pos) => { if ((pos > bb.min[a] + 0.5 && pos < bb.max[a] - 0.5) || Math.abs(pos - bb.min[a]) < 0.01 || Math.abs(pos - bb.max[a]) < 0.01) planes.push({ axis: a, pos, kind: 'seam', key: `n${a}:${pos}` }); }));
       axes.forEach((ax, a) => ax.planes.forEach((p, k) => planes.push({ axis: a, pos: toVariant(a, p.pos), kind: 'cut', key: `c${a}:${k}`, a, k })));
-      viewer.setPlanes(moldPieces.length && showMold ? [] : planes, bb);
+      viewer.setPlanes(rondModus || (moldPieces.length && showMold) ? [] : planes, bb);
+      toonRanden();
       if (selPlane && !planes.some((q) => q.key === selPlane.key)) { selPlane = null; }
       viewer.highlightPlane(selPlane?.key);
       viewer.setZones([], bb);
@@ -845,12 +935,25 @@
       <h2>Vorm</h2>
       <label class="drop" ondragover={(e) => e.preventDefault()} ondrop={onDrop}>
         <input type="file" accept=".step,.stp,.stl" disabled={!ocReady} onchange={(e) => onFile(e.currentTarget.files[0])} />
-        <span>{fileName ? fileName : 'Kies of sleep een STEP-bestand (STL als noodoptie)'}</span>
+        <span>{fileName && !basis ? fileName : 'Kies of sleep een STEP-bestand (STL als noodoptie)'}</span>
       </label>
-      <div class="testvormen">
-        <span>Testvorm</span>
-        {#each TESTVORMEN as t}<button class="ghost small" disabled={!ocReady || !!busy} onclick={() => onFile(testvorm(t.id))}>{t.label}</button>{/each}
+      <div class="toggle basisvormen">
+        {#each BASISVORMEN as t}<button class:on={basis?.id === t.id} disabled={!ocReady || !!busy} onclick={() => kiesBasis(t.id)}>{t.label}</button>{/each}
       </div>
+      {#if basis}
+        <div class="card basis">
+          <div class="maten">
+            {#each basisDef.maten as [k, label] (basis.id + k)}<label>{label}<input type="number" min={MAAT_MIN} max={MAAT_MAX} step="5" value={basis.maten[k]} onchange={(e) => zetMaat(k, e.currentTarget)} /></label>{/each}
+          </div>
+          <div class="rondbar">
+            <button class:on={rondModus} onclick={wisselRondModus}>{rondModus ? 'Klaar' : 'Randen afronden'}</button>
+            {#if rondModus}<label class="row">R<input type="number" min="0.5" step="1" bind:value={rondR} /></label>{/if}
+          </div>
+          {#each rondGroepen as [r, keys] (r)}
+            <div class="rondrij"><span>R</span><input type="number" min="0.5" step="1" value={r} onchange={(e) => zetGroep(keys, e.currentTarget, r)} /><span>{keys.length} {keys.length === 1 ? 'rand' : 'randen'}</span><button class="ghost x" title="Terug naar scherp" onclick={() => wisGroep(keys)}>✕</button></div>
+          {/each}
+        </div>
+      {/if}
       {#if solidList.length > 1}
         <label class="row">Lichaam
           <select value={solidIdx} onchange={(e) => selectSolid(Number(e.currentTarget.value))}>
