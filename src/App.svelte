@@ -43,7 +43,7 @@
   const MOLD_DEFAULTS = {
     bed: 420, wall: 35, floor: 30, closed: false, lid: 25, rim: 0, pourD: 30, clearance: 0.3,
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
-    tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, fgFull: false, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45, ringTeeth: 4, ringKey: false,
+    tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, fgFull: false, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45, ringTeeth: 4, ringKey: false, floorOne: false,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
     motherExport: true, motherKind: 'sil', pmWall: 4, pmBase: 3, pmFlange: 20, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopiesBy: {},
@@ -71,7 +71,9 @@
   let parts = $state([]);
   let moldInfo = $state(null);
   // in X en/of Y nergens gesneden: gesloten ringen of halve schalen
-  let ringMal = $derived([0, 1].some((a) => !axes[a].planes.length && !axes[a].extra.trim() && !(voet.on && axes[a].voet)));
+  const gesneden = (a) => axes[a].planes.length > 0 || !!axes[a].extra.trim() || (voet.on && !!axes[a].voet);
+  let ringMal = $derived(!gesneden(0) || !gesneden(1));
+  let bodemKan = $derived(gesneden(2) && (gesneden(0) || gesneden(1))); // onderste laag kan één deel zijn
   let moldStale = $state(false);
   let explode = $state(0);
   let showVorm = $state(true);
@@ -1156,6 +1158,15 @@
             <label>Vloerdikte (mm)<input type="number" bind:value={mold.floor} /></label>
             <label title="45° afschuining op de staande buitenhoeken">Afschuining hoeken (mm)<input type="number" min="0" step="1" bind:value={mold.chamfer} /></label>
           </div>
+          {#if bodemKan}
+          <div class="cardhead">
+            <h4>Bodem uit één deel</h4>
+            <div class="toggle small">
+              <button class:on={!mold.floorOne} onclick={() => (mold.floorOne = false)}>Uit</button>
+              <button class:on={mold.floorOne} onclick={() => (mold.floorOne = true)}>Aan</button>
+            </div>
+          </div>
+          {/if}
           {#if mold.chamfer > 0}<p class="warn">Een afschuining maakt de hoekstukken niet gietbaar in een open siliconen mal (siliconen lip boven de schuine kant).</p>{/if}
         </div>
 

@@ -368,10 +368,14 @@ export function buildMold(vorm, opts) {
 
   const extras = [];
   const pieces = [];
+  // onderste laag uit één deel (Steven 1 jan 2027, vaas): kan enkel als er een laagnaad boven ligt
+  const floorOne = !!opts.floorOne && Z.length - 1 > (lidLayer ? 2 : 1) && (X.length > 2 || Y.length > 2);
   for (let k = 0; k < (opts.floorOnly ? 1 : Z.length - 1); k++) {
-    for (let i = 0; i < X.length - 1; i++) {
-      for (let j = 0; j < Y.length - 1; j++) {
-        const cellBox = makeBox([X[i], Y[j], Z[k]], [X[i + 1], Y[j + 1], Z[k + 1]]);
+    const one = floorOne && k === 0;
+    for (let i = 0; i < (one ? 1 : X.length - 1); i++) {
+      for (let j = 0; j < (one ? 1 : Y.length - 1); j++) {
+        const cell = [[X[i], Y[j], Z[k]], one ? [omax[0], omax[1], Z[1]] : [X[i + 1], Y[j + 1], Z[k + 1]]];
+        const cellBox = makeBox(...cell);
         const part = M.clone().intersect(cellBox);
         const sols = solidsOf(part).filter((s) => safeVol(s) > 50);
         sols.forEach((s, n) => {
@@ -379,8 +383,9 @@ export function buildMold(vorm, opts) {
           let plan = endX && endY ? 'hoek' : endX || endY ? 'wand' : 'vloer';
           if (plan === 'vloer' && k > 0) plan = 'binnen';
           if (closed && k === Z.length - 2) plan = 'deksel';
+          if (one) plan = 'bodem';
           pieces.push({ shape: s, layer: k, layerName: layerNames[k], i, j, n, plan,
-            cell: [[X[i], Y[j], Z[k]], [X[i + 1], Y[j + 1], Z[k + 1]]] });
+            cell });
         });
       }
     }
@@ -482,8 +487,12 @@ function mergeCrumbs(pieces, X, Y) {
 // wand/hoek: buitenkant open (hoek: de Y-buitenkant), vloer: onderkant open, deksel: bovenkant open
 function pullFor(P, X, Y, lidK) {
   if (P.layer === lidK) return { a: 2, s: 1 };
+  if (P.plan === 'bodem') return { a: 2, s: -1 };
   const nx = X.length - 2, ny = Y.length - 2;
   const endX = P.i === 0 || P.i === nx, endY = P.j === 0 || P.j === ny;
+  // maar in één richting gesneden: de helft/het eindstuk lost recht van de staande naad weg
+  if (ny === 0 && nx > 0 && endX) return { a: 0, s: P.i === 0 ? -1 : 1 };
+  if (nx === 0 && ny > 0 && endY) return { a: 1, s: P.j === 0 ? -1 : 1 };
   // hoeken: open vlak draait mee rond het midden (tegen de klok), zodat de 4 hoeken echt hetzelfde blok zijn
   if (endX && endY) {
     const sx = P.i === 0 ? -1 : 1, sy = P.j === 0 ? -1 : 1;
@@ -531,13 +540,13 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
   const ringN = X.length === 2 || Y.length === 2 ? (opts.ringTeeth ?? 4) : 1;
   const PT = { faces: 0, tong: 0, groove: 0, cutprev: 0, apply: 0 }; let pt = Date.now(); const plap = (k) => { PT[k] += Date.now() - pt; pt = Date.now(); };
   // buitenzijden waar een naad uitkomt; bij 2 tanden twee zijden tegenover elkaar, zo ver mogelijk uit elkaar
-  const ringSides = (axis, lo, hi, A) => {
+  const ringSides = (axis, lo, hi, B) => {
     const at = (a) => [[-1, lo[a] - outer.min[a]], [1, hi[a] - outer.max[a]]].filter(([, d]) => Math.abs(d) < 0.5).map(([ps]) => ({ p: a, ps, side: true }));
     const long = X[X.length - 1] - X[0] > Y[Y.length - 1] - Y[0] + 0.01 ? [0, 1] : [1, 0];
     const per = long.filter((a) => a !== axis).map(at);
     const sides = ringN >= 4 ? per.flat() : per.find((l) => l.length === 2) || per.flat().slice(0, 2);
     // één mogelijke stand: één tand per laagnaad uit het midden
-    if (opts.ringKey && axis === 2 && A.i === 0 && A.j === 0 && sides.length) sides[0].shift = true;
+    if (opts.ringKey && axis === 2 && B.i === 0 && B.j === 0 && sides.length) sides[0].shift = true;
     return sides;
   };
   // verschuiving langs de zijde: een tandbreedte, zonder de tand om de hoek of de rand van het deel te raken
@@ -624,7 +633,9 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
     } catch (e) { log.push(`${tag}: tand mislukt (${e.message || e})`); }
   };
   for (const A of pieces) {
-    const nb = [[0, A.i + 1, A.j, A.layer, X[A.i + 1]], [1, A.i, A.j + 1, A.layer, Y[A.j + 1]], [2, A.i, A.j, A.layer + 1, Z[A.layer + 1]]];
+    // een bodem uit één deel ligt onder alle cellen van de laag erboven
+    const nb = A.plan === 'bodem' ? [...byCell.values()].map(([B]) => B).filter((B) => B.layer === 1).map((B) => [2, B.i, B.j, 1, Z[1]])
+      : [[0, A.i + 1, A.j, A.layer, X[A.i + 1]], [1, A.i, A.j + 1, A.layer, Y[A.j + 1]], [2, A.i, A.j, A.layer + 1, Z[A.layer + 1]]];
     for (const [axis, i, j, k, pos] of nb) {
       for (const B of byCell.get(`${k},${i},${j}`) || []) {
         if (opts.lidSkip && axis === opts.lidSkip.axis && A.layer === opts.lidSkip.k && B.layer === opts.lidSkip.k) continue;
@@ -642,7 +653,7 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
         for (const a of o) { lo[a] = Math.max(la[a], lb[a]); hi[a] = Math.min(ha[a], hb[a]); }
         const tag = `naad ${'xyz'[axis]}=${r1(pos)} (${A.name || A.plan}/${B.name || B.plan})`;
         if (ringN > 1 && (axis === 2 || !(opts.lidSkip && A.layer === opts.lidSkip.k))) {
-          for (const s of ringSides(axis, lo, hi, A)) place(A, B, axis, pos, lo, hi, s, tag);
+          for (const s of ringSides(axis, lo, hi, B)) place(A, B, axis, pos, lo, hi, s, tag);
           continue;
         }
         // open gipsvlak op de naad? dan kan daar niets

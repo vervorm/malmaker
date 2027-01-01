@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { initNode } from './node-oc.mjs';
 const R = await initNode();
 const G = await import('../src/lib/geom.js');
+const { castAnalysis } = await import('../src/lib/mother.js');
 const BASE = { wall: 25, floor: 25, closed: false, lid: 25, rim: 0, pourD: 30, clearance: 0.25, tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45,
   tgDist: 12, tgWidth: 15, tgHeight: 5, tgDraft: 45, chamfer: 0, pourMode: 'strook', lidAxis: 'auto' };
 const cil = () => R.makeCylinder(50, 80, [0, 0, 0]);
@@ -69,6 +70,34 @@ test('modulaire mal (X én Y gesneden) verandert niet', () => {
   const S = [[-20, 20], [0], [40]], k = () => R.makeBaseBox(100, 100, 80);
   const v = (o) => mal(k(), S, o).map((p) => `${p.name} ${mf(p)} ${vol(p.shape).toFixed(1)}`);
   assert.deepEqual(v({ ringTeeth: 4, ringKey: true }), v({ ringTeeth: 1, ringKey: false }));
+});
+test('bodem uit één deel: één bodem met tanden naar beide helften', () => {
+  for (const o of [{}, { ringKey: true }]) {
+    const ps = mal(cil(), [[0], [], [0]], { floorOne: true, ...o });
+    assert.deepEqual(ps.map((p) => `${p.name} ${mf(p)}`), ['onder-bodem 6m0f', 'boven-hoek 1m4f', 'boven-hoek 1m4f']);
+    assert.ok(Math.abs(G.bounds(ps[0].shape).max[0] - G.bounds(ps[0].shape).min[0] - 150) < 0.01);
+    geenBotsing(ps, 'bodem');
+    if (!o.ringKey) assert.equal(new Set(ps.map((p) => p.uid)).size, 2);
+    // gedraaid past enkel zonder 'één mogelijke stand'
+    const v = ps.slice(1).reduce((t, p) => t + samen(ps[0].shape, p.shape.clone().rotate(180, [0, 0, 0], [0, 0, 1])), 0);
+    assert.ok(o.ringKey ? v > 100 : v < 1, `gedraaid: ${v}`);
+  }
+});
+test('bodem uit één deel onder een mal met naden in X én Y', () => {
+  const ps = mal(cil(), [[0], [0], [0]], { floorOne: true });
+  assert.equal(ps.length, 5); assert.equal(mf(ps[0]), '4m0f');
+  geenBotsing(ps, 'kwarten op bodem');
+});
+test('bodem uit één deel heeft een laagnaad nodig', () => {
+  assert.equal(mal(cil(), [[0], [], []], { floorOne: true }).length, 2);
+  assert.equal(mal(cil(), [[0], [], []], { floorOne: true, closed: true }).filter((p) => p.layer === 0).length, 2);
+});
+test('helften lossen recht van de staande naad weg, zonder ondersnijding in siliconen', () => {
+  for (const [a, seams] of [[0, [[0], [], [0]]], [1, [[], [0], [0]]]]) {
+    const h = mal(cil(), seams, { floorOne: true }).filter((p) => p.layer === 1);
+    assert.deepEqual(h.map((p) => [p.pull.a, p.pull.s]), [[a, -1], [a, 1]]);
+    for (const p of h) assert.ok(castAnalysis(p.plain.mesh({ tolerance: 0.1, angularTolerance: 0.2 })).dirs.find((d) => d.a === p.pull.a && d.s === p.pull.s).vol < 20);
+  }
 });
 if (fouten.length) { console.log(`${fouten.length} fout`); process.exit(1); }
 console.log('ring ok');

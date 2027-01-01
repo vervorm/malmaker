@@ -41,3 +41,5 @@ run('vaas, ringen op buik en hals', 'vaas', [[], [], [50, 100]], { rim: 0 });
 run('vaas, ring over de buik heen', 'vaas', [[], [], [20, 80]], { rim: 0 });
 run('vaas, doormidden', 'vaas', [[0], [], []], { rim: 0 });
 run('vaas, doormidden in lagen', 'vaas', [[0], [], [50]], { rim: 0, ringKey: true });
+run('vaas, doormidden op bodem uit één deel', 'vaas', [[0], [], [0]], { rim: 0, floorOne: true });
+run('kubus op bodem uit één deel', 'kubus', [[0], [0], [0]], { floorOne: true });
