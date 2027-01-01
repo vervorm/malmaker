@@ -265,7 +265,7 @@ zoals op de bodem; in v2.3.0 t/m v2.5.1 stond daar per vergissing een rechthoek.
   **naden door de voet**; ze schuiven mee met herhalingen en maten. Bewaard per as als `voet: true` in `assen`; het oude `voet.naden` telt niet meer mee.
 - **Gietrand boven de vorm** staat standaard op 0 mm (was 10); een bewaarde 10 wordt eenmalig 0. **Begin opnieuw** en het laden van een STEP zetten ze altijd terug op 0 (v2.7.3).
 
-## v2.8.0
+## v2.9.0
 Stap 1: basisvorm **Profiel**.
 - **Vrij**: silhouet met sleeppunten (monotone spline, overgenomen uit Vase Studio). Ø is altijd de breedste plaats.
 - **SVG**: paden, vormen, groepen en transformaties; maat uit `width`/`height`/`viewBox` (zonder eenheid: 96 dpi, Illustrator 72 dpi).
