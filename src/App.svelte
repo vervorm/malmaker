@@ -261,6 +261,9 @@
   // ---------- begin opnieuw (Steven 1 jan 2027): alles leeg; terug te halen tot er een nieuwe vorm is ----------
   let vorige = null;
   let kanTerug = $state(false);
+  function wisVormen(st, namen) {
+    for (const k of Object.keys(st.vormen || {})) if (namen.some((n) => k.startsWith(n + '|'))) delete st.vormen[k];
+  }
   async function beginOpnieuw() {
     if (!hasBase || busy) return;
     busy = 'Leegmaken…';
@@ -268,10 +271,9 @@
     vorige = { store: readStore(), last: await loadLast(), mold: $state.snapshot(mold), basisPer: { ...basisPer }, patterns, activePat, patFaces };
     if (picking) cancelPick();
     clearTimeout(timer);
-    // bewaarde snijvlakken van deze vorm en van de basisvormen vergeten, die van andere bestanden blijven
-    const st = readStore(), weg = [fileName, ...BASISVORMEN.map((v) => v.id)];
-    for (const k of Object.keys(st.vormen || {})) if (weg.some((n) => k.startsWith(n + '|'))) delete st.vormen[k];
-    writeStore(st);
+    // bewaarde snijvlakken van deze vorm en van de basisvormen vergeten; de volgende vorm start ook leeg
+    const st = readStore();
+    wisVormen(st, [fileName, ...BASISVORMEN.map((v) => v.id)]); st.leeg = true; writeStore(st);
     shapeKey = '';
     for (const k of Object.keys(basisPer)) delete basisPer[k];
     clearMold();
@@ -390,21 +392,21 @@
     voet = { ...VOET_DEFAULTS, ...(eigen?.voet || {}) };
     hasBase = true;
     const an = G.analyzeShape(base);
-    const sug = G.suggestPlanes(base, an);
-    suggestions = sug;
+    suggestions = G.suggestPlanes(base, an);
     axisInfo = an.axes.map((a) => ({ min: a.min, max: a.max }));
     axes = [0, 1, 2].map((a) => {
       const ax = newAxis();
       ax.align = a === 2 ? 'begin' : 'midden';
-      // standaard: de breedste rechte zone van minstens 20 mm, met een snijvlak in het midden
-      let best = -1, w = 20;
-      sug[a].forEach((s, i) => { if (s.kind === 'zone' && s.zone[1] - s.zone[0] >= w) { w = s.zone[1] - s.zone[0]; best = i; } });
-      if (best >= 0) { ax.choice = -1; ax.zone = null; ax.planes = [newPlane(sug[a][best].cut, true, '')]; }
+      // geen vlak vooraf plaatsen: Steven kiest ze zelf (1 jan 2027); voorstellen staan in de keuzelijst
       return ax;
     });
     shapeKey = '';
     const key = keyFor(i);
-    const prev = readStore().vormen?.[key];
+    const st = readStore();
+    if (st.leeg) { // eerste vorm na Begin opnieuw: ook geen bewaarde vlakken van vroeger
+      delete st.leeg; wisVormen(st, [fileName]); writeStore(st);
+    }
+    const prev = st.vormen?.[key];
     mold.pourAt = null; restoredMsg = '';
     if (prev?.voet) voet = { ...VOET_DEFAULTS, ...prev.voet };
     if (prev?.assen) {
@@ -1044,7 +1046,7 @@
         {/if}
       </div>
       <section>
-        <h2 class="hrow">Snijvlakken en herhaling <button class="ghost small" onclick={resetAxes} title="Opgeslagen snijvlakken voor deze vorm vergeten en opnieuw voorstellen">opnieuw</button></h2>
+        <h2 class="hrow">Snijvlakken en herhaling <button class="ghost small" onclick={resetAxes} title="Opgeslagen snijvlakken voor deze vorm wissen">opnieuw</button></h2>
         <div class="pickbar">
           {#if !picking}
             <button onclick={() => startPick({ type: '3pt' })}>Snijvlakken tekenen met 3 punten</button>

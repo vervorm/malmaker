@@ -18,10 +18,13 @@ const gen = async (p, naam) => {
   const casts = await p.$$eval('tbody tr', (t) => t.map((q) => q.innerText.replace(/\s+/g, ' ') + ' | ' + (q.querySelector('.cast')?.title || '')));
   console.log(naam, casts.length, 'uniek\n  ' + casts.join('\n  ')); await p.waitForTimeout(500);
 };
+// de app plaatst zelf geen snijvlakken: per as het eerste voorstel op een rechte wand kiezen
+const stelVlakken = async (p, assen = [0, 1, 2]) => { for (const a of assen) { const o = p.locator(`.axis[data-a="${a}"] select option:has-text("recht")`); if (await o.count()) { await p.selectOption(`.axis[data-a="${a}"] select`, await o.first().getAttribute('value')); await p.waitForTimeout(400); } } };
 async function kubus() {
   const p = await open();
   await p.click('button:has-text("Kubus")'); await p.waitForSelector('.voet'); await idle(p);
   await p.click('.voet button:has-text("Ring")'); await p.waitForTimeout(1500);
+  await stelVlakken(p);
   const x = p.locator('.axis[data-a="0"]');
   await x.locator('.plane input').fill('-25'); await x.locator('.plane input').press('Tab'); await p.waitForTimeout(800);
   await x.locator('select').selectOption({ index: 1 }); await p.waitForTimeout(800);
@@ -51,7 +54,7 @@ async function rond(naam) {
   if (naam === 'Conisch') { await p.locator('.basis input').nth(1).fill('130'); await p.keyboard.press('Enter'); await p.waitForTimeout(800); }
   await p.waitForSelector('.voet'); await idle(p);
   await p.click('.voet button:has-text("Ring")'); await p.waitForTimeout(2000);
-  await gen(p, naam + ' met voet');
+  await stelVlakken(p); await gen(p, naam + ' met voet');
   await p.screenshot({ path: `/tmp/voet-${naam}.png` });
 }
 await Promise.all([...(process.env.ENKEL && process.env.ENKEL !== 'rond' ? [] : ['Cilinder', 'Conisch', 'Stadion'].map(rond)), process.env.ENKEL ? null : kubus(), process.argv[2] && process.env.ENKEL !== 'rond' ? v3(process.argv[2]) : null]);
