@@ -323,11 +323,12 @@ export function profielRanden(b) {
   return uit;
 }
 const totStuk = (p, s) => { const L = lijnen(s, 48); let d = Infinity; for (let i = 1; i < L.length; i++) d = Math.min(d, opStuk(p, L[i - 1], L[i])); return d; };
-const dichtste = (p, segs) => segs.reduce((m, s, i) => { const d = totStuk(p, s); return d < m.d ? { d, i } : m; }, { d: Infinity, i: -1 });
+// zonderAs: de lijn op de draaias is geen vlak van de vorm
+const dichtste = (p, segs, zonderAs = false) => segs.reduce((m, s, i) => { const d = zonderAs && s[0] === 0 && tot(s)[0] === 0 ? Infinity : totStuk(p, s); return d < m.d ? { d, i } : m; }, { d: Infinity, i: -1 });
 // aangeklikt punt → alle randen van dat vlak, of de afgeronde rand zelf
 export function profielRandenBijPunt(b, [x, y, z]) {
   const segs = omtrekVan(b), R = profielRanden(b), { ketting } = delen(segs), draai = wijzeVan(b) === 'roteren';
-  const p = draai ? [Math.hypot(x, y), z] : [x, y], zij = dichtste(p, segs);
+  const p = draai ? [Math.hypot(x, y), z] : [x, y], zij = dichtste(p, segs, draai);
   const kap = draai ? null : [['onder', Math.abs(z)], ['boven', Math.abs(b.maten.z - z)]].sort((q, r) => q[1] - r[1])[0];
   if (Math.min(zij.d, kap ? kap[1] : Infinity) > 0.3) {
     const d = (r) => (r.i !== undefined ? afst(p, van(segs[r.i])) : Math.hypot(Math.min(...r.stukken.map((i) => totStuk(p, segs[i]))), r.kap === 'onder' ? z : b.maten.z - z));

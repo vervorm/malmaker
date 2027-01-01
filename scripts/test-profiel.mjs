@@ -16,6 +16,7 @@ console.log('vrij', m0.d.map((v) => v.toFixed(2)).join(' × '));
 assert.deepEqual(B.randen(vrij).map((r) => r.key).sort(), ['boven', 'onder']);
 for (const k of ['boven', 'onder']) assert.ok(maak({ ...vrij, rand: { [k]: 5 } }).v < m0.v);
 assert.deepEqual(B.randenBijPunt(vrij, [0, 0, 140]), ['boven']);
+assert.deepEqual(B.randenBijPunt(vrij, [0, 0, 0]), ['onder']);
 bij(P.breedteOp(vrij.punten, 0.35), 1); bij(P.breedteOp(vrij.punten, 1), 0.74); bij(P.breedteOp(vrij.punten, 0), 0.72);
 // breder gesleept punt: Ø volgt, de rest blijft even breed
 const br = P.zetPunten(vrij, vrij.punten.map((p, i) => (i === 1 ? { ...p, s: 1.2 } : p)));
