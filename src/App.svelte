@@ -868,7 +868,6 @@
           items.push({ uid: r.uid, role: 'gips', color, ...msh(mm.gips), pos: [x, 0, 0] });
           items.push({ uid: r.uid, role: 'printmal', color: '#7d8fa6', ...msh(mm.bottom), pos: [x, -rowD, 0] });
           for (const w of mm.walls) items.push({ uid: r.uid, role: 'printmal', color: '#9aa9bd', ...msh(w.shape), pos: [x, -rowD, 0], off: [...w.n, 0] });
-          for (const b of mm.bridges) items.push({ uid: r.uid, role: 'printmal', color: '#d08a3c', ...msh(b), pos: [x, -rowD, 0], off: [0, 0, 1] });
           const [ow, od, oh] = mm.size;
           items.push({ uid: r.uid, role: 'maat', pos: [x, -rowD, 0], dims: [
             { a: [-ow / 2, -od / 2 - gap - e, 0], b: [ow / 2, -od / 2 - gap - e, 0], text: fmt(ow), tick: [0, 1, 0], size: ts },

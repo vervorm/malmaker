@@ -225,16 +225,15 @@ Stap 3: keuze **Siliconen / Printmal**. Printmal = gips rechtstreeks in een gepr
 - **bodem**: vlakke plaat met de kern/holtevorm, driehoekrib rondom;
 - **kader** met onderflens en staande naadflenzen (klemranden, rib/groef). Zonder tanden opzij: 2 gelijke L-helften met de
   naad over de diagonaal. Met tanden opzij: 4 wanden, elk los loodrecht op zijn zijde;
-- **brug**: vormt een groef die in het open gipsvlak ligt, haakt over de wand.
-De open zijde wordt voor de printmal per deel gekozen: geen ondersnijding (niets rekt) en geen tand in het open gipsvlak.
-Gesloten ringen (cilinder met enkel Z-vlakken) lossen dus langs Z. Niet losbare delen krijgen een rode melding.
-Volgorde lossen: brug omhoog, bodem eraf, kader opzij.
-Export `printmal/<deel>-bodem|kaderhelft-x2|wand±X/±Y|brug.stl`, in printstand.
+De open zijde wordt voor de printmal per deel gekozen: geen ondersnijding (niets rekt) en geen tand of groef in het open gipsvlak (zie v2.10.0).
+Niet losbare delen krijgen een rode melding.
+Volgorde lossen: bodem eraf, kader opzij.
+Export `printmal/<deel>-bodem|kaderhelft-x2|wand±X/±Y.stl`, in printstand.
 Controle: `node scripts/nt/printmal-check.mjs` (botsing bij lossen, overlap en lek = 0).
 (v2.2.0 was een eerste versie zonder klemranden, niet printbaar.)
 
 ## v2.3.1
-Stap 3, printmal: de mal staat standaard gesloten in beeld; schuif **uiteen** toont hoe de delen lossen (wanden opzij, brug omhoog).
+Stap 3, printmal: de mal staat standaard gesloten in beeld; schuif **uiteen** toont hoe de delen lossen (wanden opzij).
 Controle dat de delen aansluiten: `node scripts/nt/printmal-dicht.mjs` (precies 2 holtes: gietholte en kern-/buitenlucht, geen doorgang).
 
 ## v2.4.0
@@ -279,3 +278,12 @@ Stap 1: basisvorm **Profiel**.
 
 ## v2.9.1
 Voet onder een afgeronde onderkant van een gebogen profiel gaf "de voet past niet op de onderkant": opgelost.
+
+## v2.10.0
+Printmal: het losse stuk ("brug") op het open gipsvlak is weg. Het open gipsvlak is nu altijd een zijde zonder tanden of groeven,
+want dat vlak wordt afgestreken en is anders een aansluitvlak.
+- Heeft een deel boven én onder een slot (gesloten middenring, dunne hoek met afschuining), dan wordt het op een buitenkant gegoten.
+  De kern of de wig van de afschuining zit dan vast aan de zijwand waar hij recht mee weg kan.
+- Een wand met een liggende kern komt in de export op zijn rug te liggen, met de kern recht omhoog.
+- Kan een kern nergens recht weg (ring die in het midden het breedst is), dan blijft de melding *niet losbaar*.
+- Controle: `node scripts/nt/printmal-check.mjs`, of met een eigen instellingenbestand `BESTAND=pad.malmaker.json node scripts/nt/printmal-check.mjs`.
