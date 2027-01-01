@@ -25,22 +25,12 @@ doormidden → stadionvorm).
    - Of maak de vorm uit een **profiel**. *Vrij*: sleep de punten van het silhouet (dubbelklik = punt erbij of weg, zoals in
      Vase Studio). *SVG*: open een SVG en kies **Roteren** of **Extruderen**. Afronden, voet, snijvlakken en
      maldelen werken zoals bij de andere basisvormen.
-2. **Snijvlakken en herhaling** per as X / Y / Z:
-   - De app zoekt zelf de *rechte zones*: stukken waar de wand loodrecht op het vlak
-     staat (de doorsnede blijft gelijk). Bij een afgeronde kubus is dat alles tussen de R5-raaklijnen.
-   - Waar geen zone is, stelt hij een vlak door het midden voor en controleert of de wand
-     het vlak loodrecht kruist (bij een cilinder of draaivorm door de as: ja).
-   - Of teken een snijvlak met **3 punten** op de vorm; het vlak wordt rechtgezet naar
-     het dichtstbijzijnde hoofdvlak (nooit schuin). Met de knop **punt** naast een as kies je
-     één punt en komt het snijvlak van die as erdoor.
-   - Bij het kiezen verschijnen blauwe **snappunten** uit de STEP: hoekpunten, middens van randen
-     en middelpunten van bogen. Klik je in de buurt, dan spring je exact op dat punt.
-   - **Zone** = het stuk langs een as waar de doorsnede overal gelijk is (wand recht en loodrecht
-     op het snijvlak). Afrondingen, gebogen vlakken en treden zoals een voetrand begrenzen de zone.
-     Zones smaller dan 3 mm worden niet voorgesteld. In 3D is een zone een gekleurde band.
-   - Per as kun je **meerdere snijvlakken** hebben (tekenen met 3 punten blijft doorgaan tot Klaar, of + punt per as). Elk vlak heeft zijn eigen **+n**: n × raster wordt op dat vlak ingevoegd. ✕ verwijdert een vlak.
-   - Naden: de rechte zone wordt in rasters verdeeld; de rest gaat naar het begin, het einde
-     of beide kanten. Met *naadverschuiving* en *extra naden* kun je dat bijsturen.
+2. **Vlakken** per as X / Y / Z (v2.11.0):
+   - **+ Vlak** voegt een vlak toe in het midden; typ de positie of klik een punt op de vorm aan (⌖). ✕ verwijdert het.
+   - **Eén vlak**: *extruderen* 25 mm × 2 voegt op dat vlak twee rechte stukken van 25 mm in.
+   - **Twee of meer vlakken**: de *tussenruimte* × 2 zet het stuk tussen die vlakken twee keer achter elkaar (× 1 = zoals de vorm is).
+   - Een vlak op de buitenkant snijdt de vorm niet en is enkel een naad; die schuift mee als de vorm langer wordt.
+   - De naden door de voet voeg je toe met de knop in de kaart **Voet**.
 3. **Mal:** wanddikte, vloerdikte, open of gesloten.
    - Open: de opening loopt als **gietrand** recht omhoog door (standaard 10 mm), zodat het gips
      boven een afgeronde bovenrand niet tot 0 mm uitloopt.
@@ -99,13 +89,9 @@ doormidden → stadionvorm).
 - **Begin opnieuw** (bovenaan) maakt alles leeg: vorm, snijvlakken, voet, patronen en malinstellingen. De volgende vorm start zonder vlakken, ook als je daar vroeger snijvlakken voor had. **Haal terug** maakt dat ongedaan, tot je een nieuwe vorm kiest of de pagina herlaadt.
 - Het geheugen hoort bij de browser én bij de plek van malmaker.html: verplaats je het bestand, dan begin je leeg (gebruik dan Bewaar/Laad).
 
-## Vlak aanklikken
-
-- **Vlak aanklikken** (bij 2): klik een plat vlak van de vorm dat evenwijdig is aan XY, YZ of XZ. Ligt het vlak binnen de vorm (bv. een trede of kraag), dan wordt het een snijvlak. Is het een buitenvlak, dan snijdt het niets en wordt het een extra malnaad gelijk met de vorm (bv. bovenvlak → deksel apart). Gebogen of schuine vlakken worden geweigerd.
-
 ## Snijvlak aanklikken
 
-- Klik een vlak in de 3D-weergave (zolang de maldelen niet getoond worden): het lichtst op, de rest wordt gedimd, en de bijhorende regel in de zijbalk krijgt een kader. Je ziet of het een snijvlak is (met herhaling en zone) of een malnaad uit het raster of uit Extra naden. Nog eens klikken = uit. Omgekeerd: een regel in de zijbalk aanklikken licht het vlak op.
+- Klik een vlak in de 3D-weergave (zolang de maldelen niet getoond worden): het lichtst op, de rest wordt gedimd, en de bijhorende regel in de zijbalk krijgt een kader. Nog eens klikken = uit. Omgekeerd: een regel in de zijbalk aanklikken licht het vlak op.
 
 ## Gietbaarheid en moedermallen
 
@@ -137,7 +123,7 @@ Herhalen per as:
 - **Twee of meer snijvlakken**: geen raster meer; tussen elk paar vlakken staat een teller en die *ruimte* wordt n keer gedupliceerd (ook als ze niet prismatisch is). Verschilt de doorsnede in beide vlakken meer dan 1%, dan waarschuwt de app (trede). Wisselen tussen beide modi zet de tellers op 0.
 
 ## Zones geschrapt (12 dec)
-De rechte zones (zone kiezen, zoneband in 3D, uitlijning/naadverschuiving) zijn uit de app gehaald op vraag van Steven. Het voorstel-menu per as geeft nu enkel snijvlakken ("+ vlak … (wand loopt hier recht)"). Intern controleert de app nog of een snijvlak loodrecht door een rechte wand gaat (waarschuwing bij het vlak).
+De rechte zones (zone kiezen, zoneband in 3D, uitlijning/naadverschuiving) zijn uit de app gehaald op vraag van Steven. Intern controleert de app nog of een snijvlak loodrecht door een rechte wand gaat (waarschuwing bij het vlak).
 
 - Gesloten mal (12 dec): het dak (dekselstroken) draagt de tand, de bovenste wanden de groef.
 - Gietgat (12 dec): keuze "midden van een strook" (standaard) of "midden van de mal". Valt het midden op een strooknaad, dan krijgt elke strook een half gat; de gietstop overspant beide.
@@ -287,3 +273,9 @@ want dat vlak wordt afgestreken en is anders een aansluitvlak.
 - Een wand met een liggende kern komt in de export op zijn rug te liggen, met de kern recht omhoog.
 - Kan een kern nergens recht weg (ring die in het midden het breedst is), dan blijft de melding *niet losbaar*.
 - Controle: `node scripts/nt/printmal-check.mjs`, of met een eigen instellingenbestand `BESTAND=pad.malmaker.json node scripts/nt/printmal-check.mjs`.
+
+## v2.11.0: vlakken vereenvoudigd
+
+Voorstellenlijst, 3 punten, Vlak aanklikken, Raster en Extra naden zijn weg uit stap 1. Zie *Vlakken* bovenaan. Oude
+instellingenbestanden blijven werken: het raster wordt de extrusie-afstand, extra naden door de vorm worden gewone vlakken.
+Controle: `scripts/e2e/vlakken.mjs`.

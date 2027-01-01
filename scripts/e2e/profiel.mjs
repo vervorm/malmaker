@@ -20,7 +20,7 @@ const in3d = async (p) => {
 };
 const foto = (n) => page.screenshot({ path: `${uit}/profiel-${n}.png` });
 const mallen = async (naam, assen) => {
-  for (const a of assen) { const s = `.axis[data-a="${a}"] select`, o = page.locator(`${s} option:has-text("recht")`); if (await o.count()) await page.selectOption(s, await o.first().getAttribute('value')); else await page.selectOption(s, { index: 1 }); await page.waitForTimeout(500); }
+  for (const a of assen) { await page.click(`.axis[data-a="${a}"] button:has-text("+ Vlak")`); await page.waitForTimeout(500); }
   await page.click('.steps button >> nth=1'); await page.click('.topact button.primary'); await page.waitForSelector('tbody tr', { timeout: 240000 }); await klaar();
   const slecht = (await page.$$eval('tbody tr', (t) => t.map((q) => q.querySelector('.cast')?.title || ''))).filter((t) => !/^gietbaar/.test(t));
   console.log(naam, await page.$$eval('tbody tr', (t) => t.length), 'unieke delen;', slecht.length ? slecht : 'alles gietbaar', await fout());
@@ -64,7 +64,7 @@ if (deel === 'extruderen') {
   await klik('Randen afronden'); await in3d([-20, 0, 70]); await page.fill('.rondbar input', '12'); await in3d([-60, -55, 35]);
   console.log(await groepen()); await foto('extruderen'); await klik('Klaar');
   // naden door de binnenhoek van de L
-  for (const [a, v] of [[0, -10], [1, '-25; -20']]) { await page.click(`.axis[data-a="${a}"] summary`).catch(() => {}); const i = page.locator(`.axis[data-a="${a}"] label:has-text("xtra") input`); await i.fill(String(v)); await i.press('Enter'); await page.waitForTimeout(500); }
+  for (const [a, k, v] of [[0, 0, -10], [1, 0, -25], [1, 1, -20]]) { await page.click(`.axis[data-a="${a}"] button:has-text("+ Vlak")`); await page.waitForTimeout(300); const i = page.locator(`.axis[data-a="${a}"] .plane input`).nth(k); await i.fill(String(v)); await i.press('Enter'); await page.waitForTimeout(500); }
   await mallen('extruderen', [2]);
 }
 if (deel === 'svg') {

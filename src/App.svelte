@@ -32,7 +32,7 @@
   let fileName = $state('');
   let solidList = $state([]);
   let solidIdx = $state(-1);
-  let suggestions = $state([[], [], []]);
+  let zones = [[], [], []]; // per as: stukken waar de wand recht loopt
   let axisInfo = $state([null, null, null]);
   let axes = $state([0, 1, 2].map(() => newAxis()));
   let variantInfo = $state(null);
@@ -40,7 +40,7 @@
   let voetFout = $state('');
   let body = null; // variant zonder voet
   let picking = $state(false);
-  let pickPts = $state([]);
+  let pickRij = $state(''); // as:vlak waarvoor een punt aangeklikt wordt
   let pickMsg = $state('');
 
   const MOLD_DEFAULTS = {
@@ -156,6 +156,14 @@
       ax.planes.forEach((pl) => validate(a, pl));
       return ax;
     });
+    // oude 'extra naden' door de vorm zijn nu gewone vlakken (niet bij een verlengde vorm: daar tellen ze in de verlengde maat)
+    axes.forEach((ax, a) => {
+      if (ax.planes.some((p) => p.count)) return;
+      const door = naden(ax).filter((v) => !opRand(a, v));
+      if (!door.length) return;
+      zetNaden(ax, naden(ax).filter((v) => opRand(a, v)));
+      door.forEach((v) => addPlaneAt(a, v));
+    });
   }
   // automatisch bewaren bij elke wijziging
   $effect(() => {
@@ -201,21 +209,8 @@
       setTimeout(() => document.querySelector(selPlane.kind === 'cut' ? '.plane.sel' : `.axis[data-a="${selPlane.a}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30);
     }
   }
-  function planeText(sp) {
-    if (!sp) return '';
-    const ax = axes[sp.a];
-    if (sp.kind === 'cut') {
-      const pl = ax.planes[sp.k]; if (!pl) return '';
-      const multi = ax.planes.length >= 2, nx = ax.planes[sp.k + 1];
-      const rep = multi ? (nx && pl.count ? `, ruimte tot ${nx.pos} ${pl.count}× gedupliceerd (+${Math.round(pl.count * (nx.pos - pl.pos) * 10) / 10} mm)` : '') : (pl.count ? `, ${pl.count}× herhaald (+${pl.count * ax.raster} mm)` : ', niet herhaald (enkel naad)');
-      return `Snijvlak ${AX[sp.a]} = ${pl.pos} mm` + rep + '.';
-    }
-    const ex = ax.extra.split(/[;, ]+/).map(Number);
-    return `Malnaad ${AX[sp.a]} = ${Math.round(sp.pos * 100) / 100} mm` + (ex.includes(Math.round(sp.pos * 1000) / 1000) ? ' (extra naad).' : body && ax.voet && voetNaden(body, $state.snapshot(voet))[sp.a].includes(Math.round(sp.pos * 100) / 100) ? ' (door de voet).' : ' (uit het raster van ' + ax.raster + ' mm).');
-  }
-
   function newAxis() {
-    return { choice: -1, zone: null, planes: [], raster: 50, align: 'midden', offset: 0, extra: '', voet: false };
+    return { planes: [], raster: 50, extra: '', voet: false }; // raster = afstand per extrusie; extra = naden op de buitenkant
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -301,7 +296,7 @@
     saveLast({ name: null, data: null, basis: null, solid: null, mold: false, step: 1 });
     hasBase = false; base = variant = body = null; solids = []; solidList = []; solidIdx = -1;
     fileName = ''; basis = null; rondModus = false; rondR = 5;
-    suggestions = [[], [], []]; axisInfo = [null, null, null]; axes = [0, 1, 2].map(() => newAxis());
+    zones = [[], [], []]; axisInfo = [null, null, null]; axes = [0, 1, 2].map(() => newAxis());
     voet = { ...VOET_DEFAULTS }; voetFout = ''; mold = { ...MOLD_DEFAULTS };
     variantInfo = null; vormBB = null; moldOuter = null; gapWarn = {}; selPlane = null;
     patterns = []; activePat = null; hiddenUids = []; hiddenRoles = []; masterRows = [];
@@ -355,7 +350,7 @@
     basis = nieuw; basisPer[nieuw.id] = nieuw;
     solids = [s]; base = s;
     const an = G.analyzeShape(base), oud = axisInfo;
-    suggestions = G.suggestPlanes(base, an);
+    zones = an.axes.map((a) => a.zones);
     axisInfo = an.axes.map((a) => ({ min: a.min, max: a.max }));
     axes.forEach((ax, a) => {
       const nu = axisInfo[a], planes = [];
@@ -424,14 +419,9 @@
     voet = { ...VOET_DEFAULTS, ...(eigen?.voet || {}) };
     hasBase = true;
     const an = G.analyzeShape(base);
-    suggestions = G.suggestPlanes(base, an);
+    zones = an.axes.map((a) => a.zones);
     axisInfo = an.axes.map((a) => ({ min: a.min, max: a.max }));
-    axes = [0, 1, 2].map((a) => {
-      const ax = newAxis();
-      ax.align = a === 2 ? 'begin' : 'midden';
-      // geen vlak vooraf plaatsen: Steven kiest ze zelf (1 jan 2027); voorstellen staan in de keuzelijst
-      return ax;
-    });
+    axes = [0, 1, 2].map(() => newAxis()); // geen vlak vooraf plaatsen: Steven kiest ze zelf (1 jan 2027)
     shapeKey = '';
     const key = keyFor(i);
     const st = readStore();
@@ -454,88 +444,76 @@
   }
 
   function newPlane(pos, valid = true, note = '') { return { pos, count: 0, valid, note }; }
-  function zoneOf(a, pos) {
-    return suggestions[a].find((z) => z.kind === 'zone' && pos >= z.zone[0] - 1e-6 && pos <= z.zone[1] + 1e-6);
-  }
   function validate(a, pl) {
-    if (zoneOf(a, pl.pos)) { pl.valid = true; pl.note = ''; return; }
+    if (zones[a].some((z) => pl.pos >= z[0] - 1e-6 && pl.pos <= z[1] + 1e-6)) { pl.valid = true; pl.note = ''; return; }
     const chk = G.checkPlane(base, a, pl.pos);
     pl.valid = chk.valid; pl.note = chk.valid ? '' : chk.reason;
   }
-  function onChoice(a, v) {
-    const idx = Number(v), ax = axes[a];
-    if (v === 'voet') { ax.voet = true; changed(); return; }
-    if (idx < 0) { ax.choice = -1; ax.zone = null; changed(); return; }
-    const sg = suggestions[a][idx];
-    if (sg.kind === 'zone') {
-      ax.choice = -1; ax.zone = null;
-      if (!ax.planes.some((p) => Math.abs(p.pos - sg.cut) < 1e-6)) setPlanes(a, [...ax.planes, newPlane(sg.cut, true, '')]);
-    } else {
-      // voorgesteld los vlak (bv. door het midden): toevoegen aan de lijst
-      ax.choice = -1;
-      if (!ax.planes.some((p) => Math.abs(p.pos - sg.cut) < 1e-6)) setPlanes(a, [...ax.planes, newPlane(sg.cut, sg.valid, sg.valid ? '' : sg.label)]);
-    }
-    changed();
+  // ---------- vlakken (Steven 1 jan 2027): toevoegen, verplaatsen, verwijderen ----------
+  // Een vlak op de buitenkant snijdt de vorm niet: dat is enkel een naad en staat in ax.extra.
+  const naden = (ax) => ax.extra.split(/[;, ]+/).filter(Boolean).map(Number).filter(Number.isFinite);
+  const zetNaden = (ax, list) => { ax.extra = [...new Set(list)].sort((p, q) => p - q).join('; '); };
+  const opRand = (a, pos) => pos <= axisInfo[a].min + 0.5 || pos >= axisInfo[a].max - 0.5;
+  function randPos(a, pos) {
+    const { min, max } = axisInfo[a], onder = vormBB?.min[a] ?? min; // met voet ligt de onderkant lager dan de vorm
+    const v = pos >= max - 0.5 ? max : Math.abs(pos - onder) < Math.abs(pos - min) ? onder : min;
+    return Math.round(v * 1000) / 1000;
   }
-  function onPlanePos(a, pl) { validate(a, pl); setPlanes(a, axes[a].planes); changed(); }
-  function removePlane(a, k) { selPlane = null; setPlanes(a, axes[a].planes.filter((_, i) => i !== k)); changed(); }
-  function addPlaneAt(a, pos) {
+  // false = daar ligt al een vlak
+  function addPlaneAt(a, pos, count = 0) {
     const ax = axes[a];
+    if (opRand(a, pos)) {
+      const v = randPos(a, pos), l = naden(ax);
+      if (l.includes(v)) return false;
+      zetNaden(ax, [...l, v]); return true;
+    }
     if (ax.planes.some((p) => Math.abs(p.pos - pos) < 0.05)) return false;
-    const pl = newPlane(pos); validate(a, pl);
+    const pl = { ...newPlane(pos), count }; validate(a, pl);
     setPlanes(a, [...ax.planes, pl]);
     return true;
   }
+  // nieuw vlak: in het midden, of in het midden van de grootste vrije ruimte als daar al een vlak ligt
+  function nieuwVlak(a) {
+    const { min, max } = axisInfo[a], r = (v) => Math.round(v * 10) / 10;
+    if (!addPlaneAt(a, r((min + max) / 2))) {
+      const q = [min, ...axes[a].planes.map((p) => p.pos), max];
+      let b = 1; for (let i = 2; i < q.length; i++) if (q[i] - q[i - 1] > q[b] - q[b - 1] + 1e-6) b = i;
+      if (!addPlaneAt(a, r((q[b - 1] + q[b]) / 2))) return;
+    }
+    selPlane = null; changed();
+  }
+  function verplaatsVlak(a, k, pos) {
+    const ax = axes[a], pl = ax.planes[k];
+    if (!Number.isFinite(pos) || pos === pl.pos || ax.planes.some((p, i) => i !== k && Math.abs(p.pos - pos) < 0.05)) return false;
+    if (opRand(a, pos)) { addPlaneAt(a, pos); removePlane(a, k); return true; }
+    pl.pos = pos; validate(a, pl); setPlanes(a, ax.planes); changed();
+    return true;
+  }
+  function verplaatsNaad(a, v, pos) {
+    const ax = axes[a];
+    if (!Number.isFinite(pos) || pos === v || !addPlaneAt(a, pos)) return false;
+    removeNaad(a, v); return true;
+  }
+  function removePlane(a, k) { selPlane = null; setPlanes(a, axes[a].planes.filter((_, i) => i !== k)); changed(); }
+  function removeNaad(a, v) { selPlane = null; zetNaden(axes[a], naden(axes[a]).filter((q) => q !== v)); changed(); }
+  const getal = (el) => (el.value.trim() ? Math.round(Number(el.value) * 1000) / 1000 : NaN);
+  function zetAfstand(ax, el) {
+    const v = getal(el);
+    if (v > 0) { ax.raster = v; changed(); } else el.value = ax.raster;
+  }
 
-  // ---------- snijvlak tekenen (3 punten of 1 punt per as) ----------
+  // ---------- punt op de vorm aanklikken voor een vlak ----------
   let hoverSnap = $state('');
-  function startPick(mode) {
+  function startPick(rij, a, zet) {
     if (!base || !variant) return;
     if (rondModus) wisselRondModus();
-    picking = true; pickPts = []; hoverSnap = '';
-    if (mode.type === 'face') {
-      pickMsg = 'Klik op een vlak van de vorm (plat en evenwijdig aan XY, YZ of XZ). Het snijvlak komt in dat vlak. Klik verder voor meer vlakken, of Klaar.';
-      viewer.showPieces(false);
-      viewer.setSnaps([]);
-      viewer.onPick = (p) => {
-        const r = G.axisFaceAt(variant, p);
-        if (r.error) { pickMsg = r.error === 'gebogen' ? 'Dat vlak is gebogen. Kies een plat vlak.' : r.error === 'schuin' ? 'Dat vlak staat schuin. Snijvlakken zijn altijd evenwijdig aan XY, YZ of XZ.' : 'Geen vlak gevonden op die plek.'; return; }
-        const a = r.axis, posB = toBase(a, r.pos);
-        if (posB <= axisInfo[a].min + 0.5 || posB >= axisInfo[a].max - 0.5) {
-          // buitenvlak: snijdt de vorm niet, maar is wel een geldige malnaad (deling gelijk met de vorm)
-          // (het vlak tussen vorm en voet ligt er net binnen: dan telt het vlak zelf)
-          const vb = G.bounds(variant), v = [vb.min[a], vb.max[a]].find((q) => Math.abs(r.pos - q) < 0.5) ?? r.pos;
-          const val = Math.round(v * 1000) / 1000;
-          const ex = axes[a].extra.split(/[;, ]+/).filter(Boolean);
-          if (!ex.map(Number).includes(val)) axes[a].extra = [...ex, String(val)].join('; ');
-          pickMsg = `Buitenvlak ${AX[a]} = ${val}: snijdt de vorm niet, dus toegevoegd als extra malnaad gelijk met de vorm (zie Extra naden). Klik een volgend vlak, of Klaar.`;
-          clearMold(); changed();
-          return;
-        }
-        applyPlane(a, r.pos, 0);
-        pickMsg += ' Klik een volgend vlak, of Klaar.';
-      };
-      return;
-    }
-    pickMsg = mode.type === '3pt'
-      ? 'Klik 3 punten op de vorm. De blauwe punten komen uit de STEP (hoekpunten, randmiddens, middelpunten van bogen): klik je in de buurt, dan spring je erop.'
-      : `Klik één punt: het snijvlak ${AX[mode.axis]} komt door dat punt.`;
+    if (picking) cancelPick();
+    picking = true; pickRij = rij; hoverSnap = '';
+    pickMsg = 'Klik een punt op de vorm.';
     viewer.showPieces(false);
     viewer.setSnaps(G.snapPoints(variant));
     viewer.onHover = (sp) => { hoverSnap = sp ? `${sp.kind}: ${sp.p.map((v) => +v.toFixed(2)).join(', ')}` : ''; };
-    viewer.onPick = (p, kind) => {
-      pickPts = [...pickPts, p];
-      viewer.setPickPoints(pickPts);
-      if (mode.type === '1pt') { cancelPick(); applyPlane(mode.axis, p[mode.axis], 0); return; }
-      if (pickPts.length < 3) { pickMsg = `Punt ${pickPts.length} (${kind}) gekozen, nog ${3 - pickPts.length}.`; return; }
-      const pl = G.planeFrom3Points(pickPts);
-      pickPts = []; viewer.setPickPoints([]);
-      if (!pl) { pickMsg = 'De 3 punten liggen op één lijn. Probeer opnieuw.'; return; }
-      applyPlane(pl.axis, pl.pos, pl.tilt);
-      // blijf tekenen: volgende 3 punten geven een volgend vlak
-      pickMsg += ' Klik 3 nieuwe punten voor een volgend vlak, of Klaar.';
-      viewer.setSnaps(G.snapPoints(variant));
-    };
+    viewer.onPick = (p) => { cancelPick(); zet(toBase(a, Math.round(p[a] * 100) / 100)); };
   }
   function startPourPick() {
     if (!variant) return;
@@ -552,19 +530,17 @@
     };
   }
   function cancelPick() {
-    picking = false; viewer.onPick = null; viewer.pickPlaneZ = null; viewer.onHover = null; hoverSnap = '';
+    picking = false; pickRij = ''; pickMsg = ''; viewer.onPick = null; viewer.pickPlaneZ = null; viewer.onHover = null; hoverSnap = '';
     viewer.setPickPoints([]); viewer.setSnaps([]); viewer.showPieces(showMold);
   }
   // punten worden op de getoonde variant gekozen: terugrekenen naar de basisvorm
   function toBase(a, posV) {
-    const ax = axes[a];
     let shift = 0;
-    for (const pl of [...ax.planes].sort((p, q) => p.pos - q.pos)) {
-      const L = pl.count * ax.raster;
-      const start = pl.pos + shift;
+    for (const q of planOf(a).ins) {
+      const start = q.at + shift;
       if (posV <= start) break;
-      if (posV < start + L) return pl.pos; // in een tussengevoegd stuk
-      shift += L;
+      if (posV < start + q.L) return q.kind === 'dup' ? Math.round((q.a + ((posV - start) % (q.b - q.a))) * 1000) / 1000 : q.at; // in een tussengevoegd stuk
+      shift += q.L;
     }
     return Math.round((posV - shift) * 1000) / 1000;
   }
@@ -572,19 +548,6 @@
   function toVariant(a, pos) {
     return planOf(a).toVariant(pos);
   }
-  function applyPlane(a, posV, tilt = 0) {
-    const pos = toBase(a, Math.round(posV * 100) / 100);
-    if (pos <= axisInfo[a].min + 0.5 || pos >= axisInfo[a].max - 0.5) {
-      pickMsg = `Dit vlak (${AX[a]} = ${pos}) valt samen met de buitenkant van de vorm en snijdt dus niets. Kies 3 punten die samen een doorsnede vormen, bv. op een rand dwars over de vorm.`;
-      return;
-    }
-    const added = addPlaneAt(a, pos);
-    pickMsg = added
-      ? `Snijvlak ${AX[a]} = ${pos} mm toegevoegd${tilt > 0.5 ? ` (rechtgezet, de punten stonden ${tilt.toFixed(1)}° schuin)` : ''}.`
-      : `Er ligt al een snijvlak op ${AX[a]} = ${pos} mm.`;
-    changed();
-  }
-
   // ---------- variant ----------
   let timer;
   function changed() {
@@ -592,7 +555,7 @@
     timer = setTimeout(() => refreshVariant(), 120);
   }
   // ---------- variaties (Steven 14 dec): per as +0..+3 herhalingen, met de maat van de vorm ----------
-  // herhaalbare elementen per as: 1 vlak = elk vlak voegt 1 raster in; 2+ vlakken = elke ruimte tussen twee vlakken
+  // herhaalbare elementen per as: 1 vlak = extruderen over de ingestelde afstand; 2+ vlakken = elke ruimte tussen twee vlakken
   function repElems(a) {
     const ax = axes[a], ps = [...ax.planes].sort((p, q) => p.pos - q.pos);
     if (!ps.length) return [];
@@ -613,8 +576,10 @@
   const vdim = (v, k) => fmt(v.base + k * v.step);
   function planOf(a, noRep = false) {
     const ax = axes[a];
-    const extra = ax.extra.split(/[;, ]+/).map(Number).filter((v) => ax.extra.trim() && Number.isFinite(v));
-    return G.axisPlan({ zone: null, raster: ax.raster, align: ax.align, offset: ax.offset, planes: ax.planes.map((p) => ({ pos: p.pos, count: noRep ? 0 : p.count })), extra });
+    const cfg = { raster: ax.raster, planes: ax.planes.map((p) => ({ pos: p.pos, count: noRep ? 0 : p.count })) };
+    // een naad op de bovenkant/rechterkant schuift mee met de verlenging
+    const L = G.axisPlan(cfg).ins.reduce((t, q) => t + q.L, 0), max = axisInfo[a]?.max;
+    return G.axisPlan({ ...cfg, extra: naden(ax).map((v) => (Math.abs(v - max) < 0.01 ? Math.round((v + L) * 1000) / 1000 : v)) });
   }
   // naden door het standvlak van de voet: enkel op de assen waar Steven ze koos (1 jan 2027), en waar er nog geen ligt
   let voetKan = $state([[], []]); // per as (X, Y): plaatsen waar nog geen naad door de voet loopt
@@ -633,7 +598,7 @@
     if (body) metVoetNaden(body, seams);
     return { cuts, seams };
   }
-  // 1 vlak: herhalen met raster; 2+ vlakken: ruimte ertussen dupliceren. Bij wisselen tellers op 0.
+  // 1 vlak: extruderen; 2+ vlakken: ruimte ertussen dupliceren. Bij wisselen tellers op 0.
   function setPlanes(a, list) {
     const ax = axes[a];
     const was = ax.planes.length >= 2, now = list.length >= 2;
@@ -1111,71 +1076,59 @@
             <label>Hoek flank (°)<input type="number" min="0" max="60" step="5" bind:value={voet.hoek} onchange={changed} /></label>
           </div>
           {#if voetFout}<p class="warn">Voet: {voetFout}.</p>{/if}
+          {#if [0, 1].some((a) => !axes[a].voet && voetKan[a]?.length)}<button class="small" onclick={() => { for (const a of [0, 1]) if (voetKan[a]?.length) axes[a].voet = true; changed(); }}>+ Naden door de voet</button>{/if}
         {/if}
       </div>
       <section>
-        <h2 class="hrow">Snijvlakken en herhaling <button class="ghost small" onclick={resetAxes} title="Opgeslagen snijvlakken voor deze vorm wissen">opnieuw</button></h2>
-        <div class="pickbar">
-          {#if !picking}
-            <button onclick={() => startPick({ type: '3pt' })}>Snijvlakken tekenen met 3 punten</button>
-            <button onclick={() => startPick({ type: 'face' })} title="Klik een plat vlak van de vorm aan">Vlak aanklikken</button>
-          {:else}
-            <span class="pickmsg">{pickMsg}{#if hoverSnap}<br /><b>{hoverSnap}</b>{/if}</span><button class="ghost" onclick={cancelPick}>Klaar</button>
-          {/if}
-        </div>
-        {#if pickMsg && !picking}<p class="muted">{pickMsg}</p>{/if}
-        {#if selPlane && planeText(selPlane)}<p class="selinfo" style="--c:{AXC[selPlane.a]}">{planeText(selPlane)} <button class="ghost x" onclick={() => selectPlane(null)}>✕</button></p>{/if}
+        <h2 class="hrow">Vlakken <button class="ghost small" onclick={resetAxes} title="Alle vlakken van deze vorm wissen">opnieuw</button></h2>
+        {#snippet rij(a, pos, key, zet, weg)}
+          <span>vlak</span>
+          <input type="number" step="0.5" value={pos} onchange={(e) => { if (!zet(getal(e.currentTarget))) e.currentTarget.value = pos; }} /><span class="mm">mm</span>
+          <button class="ptbtn" class:on={pickRij === key} title="Punt op de vorm aanklikken" onpointerdown={(e) => e.stopPropagation()} onclick={() => (pickRij === key ? cancelPick() : startPick(key, a, zet))}>⌖</button>
+          <button class="ghost x" title="Vlak verwijderen" onpointerdown={(e) => e.stopPropagation()} onclick={() => { if (picking) cancelPick(); weg(); }}>✕</button>
+        {/snippet}
+        {#snippet naadrij(a, v)}
+          <div class="plane naad">{@render rij(a, v, `n${a}:${v}`, (p) => verplaatsNaad(a, v, p), () => removeNaad(a, v))}</div>
+        {/snippet}
+        {#snippet teller(pl, basis)}
+          <span class="stepper">×
+            <button aria-label="minder" disabled={!pl.count} onclick={() => { pl.count = Math.max(0, pl.count - 1); changed(); }}>−</button>
+            <b>{pl.count + basis}</b>
+            <button aria-label="meer" onclick={() => { pl.count += 1; changed(); }}>+</button>
+          </span>
+        {/snippet}
+        {#if picking}<div class="pickbar"><span class="pickmsg">{pickMsg}{#if hoverSnap}<br /><b>{hoverSnap}</b>{/if}</span><button class="ghost" onclick={cancelPick}>Annuleer</button></div>{/if}
 
         {#each axes as ax, a}
+          {@const rand = naden(ax)}
           <div class="axis" data-a={a} style="--c:{AXC[a]}">
             <div class="axhead">
               <b>{AX[a]}</b>
-              <select value={ax.choice} onchange={(e) => onChoice(a, e.currentTarget.value)}>
-                <option value={-1}>vlak voorstellen…</option>
-                {#each suggestions[a] as s, i}<option value={i}>{s.kind === 'zone' ? `+ vlak ${s.cut} (wand loopt hier recht)` : '+ ' + s.label}</option>{/each}
-                {#if voet.on && !ax.voet && voetKan[a]?.length}<option value="voet">+ naden door de voet ({voetKan[a].join(' en ')})</option>{/if}
-              </select>
-              <button class="ptbtn" title="Snijvlak toevoegen door een punt van de vorm" disabled={picking} onclick={() => startPick({ type: '1pt', axis: a })}>+ punt</button>
+              <button class="small plus" onclick={() => { if (picking) cancelPick(); nieuwVlak(a); }}>+ Vlak</button>
             </div>
+            {#each rand.filter((v) => v <= axisInfo[a]?.min + 0.5) as v (v)}{@render naadrij(a, v)}{/each}
             {#each ax.planes as pl, k}
-              {@const multi = ax.planes.length >= 2}
+              {@const volgend = ax.planes[k + 1]}
               <div class="plane" class:sel={selPlane?.key === `c${a}:${k}`} onpointerdown={() => selectPlane({ key: `c${a}:${k}`, kind: 'cut', a, k })}>
-                <span>vlak</span>
-                <input type="number" step="0.5" bind:value={pl.pos} onchange={() => onPlanePos(a, pl)} />
-                {#if !multi}
-                  <span class="stepper" title="Herhalen: recht stuk van 1 raster invoegen in dit vlak" onpointerdown={(e) => e.stopPropagation()}>
-                    <button onclick={() => { pl.count = Math.max(0, pl.count - 1); changed(); }}>−</button>
-                    <b title="herhalingen">+{pl.count}</b>
-                    <button onclick={() => { pl.count += 1; changed(); }}>+</button>
-                  </span>
-                {:else}<span></span>{/if}
-                <button class="ghost x" title="Vlak verwijderen" onpointerdown={(e) => e.stopPropagation()} onclick={() => removePlane(a, k)}>✕</button>
+                {@render rij(a, pl.pos, `c${a}:${k}`, (p) => verplaatsVlak(a, k, p), () => removePlane(a, k))}
               </div>
-              {#if !pl.valid}<p class="warn">Vlak {pl.pos}: {pl.note}. Een ingevoegd stuk sluit hier niet zonder knik aan.</p>{/if}
-              {#if multi && k < ax.planes.length - 1}
-                {@const L = Math.round((ax.planes[k + 1].pos - pl.pos) * 10) / 10}
+              {#if ax.planes.length === 1}
                 <div class="gap">
-                  <span>ruimte {pl.pos} … {ax.planes[k + 1].pos} ({L} mm)</span>
-                  <span class="stepper" title="Hoe vaak deze ruimte extra wordt ingevoegd">
-                    <button onclick={() => { pl.count = Math.max(0, pl.count - 1); changed(); }}>−</button>
-                    <b>+{pl.count}</b>
-                    <button onclick={() => { pl.count += 1; changed(); }}>+</button>
-                  </span>
+                  <label>extruderen <input type="number" min="1" step="5" value={ax.raster} onchange={(e) => zetAfstand(ax, e.currentTarget)} /> mm</label>
+                  {@render teller(pl, 0)}
                 </div>
-                {#if pl.count && gapWarn[`${a}:${pl.pos}`]}<p class="warn">De doorsnede in vlak {pl.pos} en {ax.planes[k + 1].pos} verschilt {gapWarn[`${a}:${pl.pos}`]}%: de gedupliceerde ruimte sluit niet naadloos aan (trede).</p>{/if}
+                {#if pl.count && !pl.valid}<p class="warn">Vlak {pl.pos}: {pl.note}. Het geëxtrudeerde stuk sluit hier niet zonder knik aan.</p>{/if}
+              {:else if volgend}
+                <div class="gap">
+                  <span>tussenruimte {Math.round((volgend.pos - pl.pos) * 10) / 10} mm</span>
+                  {@render teller(pl, 1)}
+                </div>
+                {#if pl.count && gapWarn[`${a}:${pl.pos}`]}<p class="warn">De doorsnede in vlak {pl.pos} en {volgend.pos} verschilt {gapWarn[`${a}:${pl.pos}`]}%: de herhaalde ruimte sluit niet naadloos aan (trede).</p>{/if}
               {/if}
             {/each}
+            {#each rand.filter((v) => !(v <= axisInfo[a]?.min + 0.5)) as v (v)}{@render naadrij(a, v)}{/each}
             {#if voet.on && ax.voet}
               <div class="voetnaad"><span>naden door de voet{voetKan[a]?.length ? `: ${voetKan[a].join(' en ')}` : ''}</span><button class="ghost x" title="Naden door de voet verwijderen" onclick={() => { ax.voet = false; changed(); }}>✕</button></div>
-            {/if}
-            {#if ax.planes.length}
-              <div class="grid2">
-                {#if ax.planes.length < 2}<label>Raster (mm)<input type="number" min="5" step="5" bind:value={ax.raster} onchange={changed} /></label>{/if}
-                <label>Extra naden<input type="text" placeholder="bv. -2; 40" bind:value={ax.extra} onchange={changed} /></label>
-              </div>
-              <p class="muted">naden: {variantInfo?.seams[a].join(', ') || '–'}</p>
-            {:else}
-              <label class="row small">Extra naden<input type="text" placeholder="bv. 0" bind:value={ax.extra} onchange={changed} /></label>
             {/if}
           </div>
         {/each}
