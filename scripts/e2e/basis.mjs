@@ -29,9 +29,12 @@ const maldelen = async (naam) => {
   console.log(naam, await page.$$eval('tbody tr', (t) => t.length), 'unieke delen;', fout.length ? fout : 'alles gietbaar');
   await page.click('.steps button >> nth=0'); await page.waitForTimeout(400);
 };
+// de app plaatst zelf geen snijvlakken: per as het eerste voorstel op een rechte wand kiezen
+const stelVlakken = async (assen = [0, 1, 2]) => { for (const a of assen) { const o = page.locator(`.axis[data-a="${a}"] select option:has-text("recht")`); if (await o.count()) { await page.selectOption(`.axis[data-a="${a}"] select`, await o.first().getAttribute('value')); await page.waitForTimeout(400); } } };
 if (deel === 'kubus') {
 await page.click('.basisvormen button:has-text("Kubus")'); await klaar();
 assert.equal(await variant(), 'Variant: 100 × 100 × 70 mm');
+assert.deepEqual(await vlakken(), []); await stelVlakken();
 await page.click('.plane .stepper button >> nth=1'); await page.waitForTimeout(400);
 assert.equal(await variant(), 'Variant: 150 × 100 × 70 mm');
 await maat('Breedte X', 140); await maat('Hoogte Z', 90);
@@ -84,7 +87,7 @@ for (const [n, v, punt] of [['cilinder', 100, [0, -50, 80]], ['conisch', 130, [0
   await page.screenshot({ path: `${uit}/basis-${n.toLowerCase()}.png` });
   await page.click('.rondbar button'); // klaar met afronden
   for (const a of [0, 1]) { await page.selectOption(`.axis[data-a="${a}"] select`, { index: 1 }); await page.waitForTimeout(400); }
-  await maldelen(n);
+  await stelVlakken([2]); await maldelen(n);
 }
 console.log('fouten:', logs.length ? logs.join('\n') : 'geen');
 await browser.close();

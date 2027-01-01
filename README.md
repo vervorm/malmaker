@@ -89,7 +89,8 @@ doormidden → stadionvorm).
 
 - Alles wordt automatisch onthouden in de browser. Malinstellingen (wand, vloer, tand, gietgat, …) gelden voor elke vorm; snijvlakken, herhalingen, naden en gietgatpositie worden per vorm bewaard (bestandsnaam + afmetingen). Open je dezelfde STEP opnieuw, dan staan ze terug.
 - **Bewaar…** schrijft alles naar `<naam>.malmaker.json`; **Laad…** leest zo'n bestand terug, of de `instellingen.json` uit een export-zip.
-- **standaard** (bij 3 · Mal) zet de malinstellingen terug; **opnieuw** (bij 2) vergeet de bewaarde snijvlakken voor deze vorm.
+- **standaard** (bij 3 · Mal) zet de malinstellingen terug; **opnieuw** (bij 2) wist alle snijvlakken van deze vorm.
+- **Begin opnieuw** (bovenaan) maakt alles leeg: vorm, snijvlakken, voet, patronen en malinstellingen. De volgende vorm start zonder vlakken, ook als je daar vroeger snijvlakken voor had. **Haal terug** maakt dat ongedaan, tot je een nieuwe vorm kiest of de pagina herlaadt.
 - Het geheugen hoort bij de browser én bij de plek van malmaker.html: verplaats je het bestand, dan begin je leeg (gebruik dan Bewaar/Laad).
 
 ## Vlak aanklikken
@@ -231,7 +232,7 @@ Controle dat de delen aansluiten: `node scripts/nt/printmal-dicht.mjs` (precies 
 ## v2.4.0
 Stap 1: kaart **Voet** (Geen / Ring): hoogte, breedte onderaan, afstand tot rand, hoek flank. Code: `src/lib/voet.js`.
 - De ring komt op de variant, na het herhalen: altijd één doorlopende voet rond de hele vorm, nooit mee gedupliceerd.
-- Aan elke zijde (X en Y) komt vanzelf een naad door het standvlak van de voet (binnenkant in de vloer, buitenkant in de wand);
+- (sinds v2.7.2 niet meer vanzelf, zie daar) Aan elke zijde (X en Y) komt een naad door het standvlak van de voet (binnenkant in de vloer, buitenkant in de wand);
   anders zit de holte binnen de ring als ondersnijding in de wandstukken. Ligt er al een eigen naad in het standvlak, dan geldt die.
 - Zit er al een rechte ring onder een STEP (zoals cube-v3), dan neemt de app die over als voet met zijn maten. Andere voeten
   (afgerond, blokjes, ...) blijven gewoon deel van de vorm.
@@ -246,6 +247,14 @@ instelbare maten; randen of vlakken aanklikken om af te ronden.
 Kaart **Voet**: toggle **Naden door voet** (Aan / Uit, standaard Aan). Uit = geen verplichte X/Y-naden door het standvlak, zodat een
 cilinder met voet uit gesloten ringen kan bestaan (printmal). Wordt mee bewaard met de instellingen.
 
+(Vervangen in v2.7.2.)
+
 ## v2.6.0
 Printmal: aantal **Ribben** instelbaar (bodem, onderflens en naadflenzen). De staande rib op de naadflens is nu een driehoek van 45°
 zoals op de bodem; in v2.3.0 t/m v2.5.1 stond daar per vergissing een rechthoek.
+
+## v2.7.2
+- Stap 1: knop **Begin opnieuw** / **Haal terug**. De app plaatst zelf geen snijvlakken meer.
+- Schakelaar **Naden door voet** is weg en de app legt die naden niet meer vanzelf. Met een voet staat in de keuzelijst bij X en Y
+  **naden door de voet**; ze schuiven mee met herhalingen en maten. Bewaard per as als `voet: true` in `assen`; het oude `voet.naden` telt niet meer mee.
+- **Gietrand boven de vorm** staat standaard op 0 mm (was 10); een bewaarde 10 wordt eenmalig 0. **Begin opnieuw** en het laden van een STEP zetten ze altijd terug op 0 (v2.7.3).

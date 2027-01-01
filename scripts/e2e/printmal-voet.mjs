@@ -11,8 +11,7 @@ async function run(naam, boven, voet, naden = true) {
   await p.click('button:has-text("Cilinder")'); await p.waitForSelector('.voet'); await idle();
   if (boven) { await p.locator('.basis input').nth(1).fill(boven); await p.keyboard.press('Enter'); await p.waitForTimeout(800); await idle(); }
   if (voet) { await p.click('.voet button:has-text("Ring")'); await p.waitForTimeout(1500); await idle(); }
-  if (voet && !naden) { await p.click('.voetnaden button:has-text("Uit")'); await p.waitForTimeout(1000); await idle(); await p.screenshot({ path: `/tmp/pv1-${naam}.png` }); }
-  await p.setInputFiles('input[accept=".json"]', { name: 'z.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ malmaker: 1, assen: [{ planes: [], raster: 50, extra: '' }, { planes: [], raster: 50, extra: '' }, { planes: [], raster: 50, extra: '10; 60' }], mal: { wall: 25, floor: 25, rim: 20, tgWidth: 15, motherKind: 'print' } })) });
+  await p.setInputFiles('input[accept=".json"]', { name: 'z.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ malmaker: 1, assen: [{ planes: [], raster: 50, extra: '', voet: naden }, { planes: [], raster: 50, extra: '', voet: naden }, { planes: [], raster: 50, extra: '10; 60' }], mal: { wall: 25, floor: 25, rim: 20, tgWidth: 15, motherKind: 'print' } })) });
   await p.waitForTimeout(1500); await idle();
   await p.click('.steps button >> nth=1'); await p.click('.topact button.primary'); await p.waitForSelector('table'); await idle();
   await p.click('.steps button >> nth=2'); await p.waitForTimeout(300); await p.click('.toggle button:has-text("Printmal")');

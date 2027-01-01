@@ -4,7 +4,7 @@ import { getOC, cast, loft, makeFace, makeBox, measureVolume, measureArea } from
 import { bounds, solidsOf } from './geom.js';
 
 // maten van de voet in cube-v3 (Steven)
-export const VOET_DEFAULTS = { on: false, h: 2, b: 6, rand: 2, hoek: 45, naden: true };
+export const VOET_DEFAULTS = { on: false, h: 2, b: 6, rand: 2, hoek: 45 };
 const DOWN = -0.999;
 const vol = (s) => { try { return measureVolume(s); } catch { return 0; } };
 const flare = (v) => v.h * Math.tan(Math.min(60, Math.max(0, v.hoek)) * Math.PI / 180);
