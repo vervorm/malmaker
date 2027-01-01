@@ -4,7 +4,7 @@
 // recht omhoog uit de siliconen. Alles wat boven gipsmateriaal zit en onder het gipsvlak,
 // is siliconen die moet buigen: een ondersnijding.
 // We meten dat per richting met een raster van kolommen over de projectie van het deel.
-import { makeBox, makeCylinder, measureArea, measureDistanceBetween, drawRectangle } from 'replicad';
+import { makeBox, makeCylinder, measureArea, measureDistanceBetween, drawRectangle, draw } from 'replicad';
 
 export const DIRS = [
   { a: 0, s: 1, label: '+X' }, { a: 0, s: -1, label: '−X' },
@@ -277,4 +277,64 @@ export function motherMold(shape, dir, opts = {}) {
     out.gipsUp = gips1.rotate(180, [0, 0, 0], [1, 0, 0]).translate([0, 0, base + H]);
   }
   return out;
+}
+
+const voidShape = (s) => { try { return !s.faces.length; } catch { return true; } };
+// Printmal: rechtstreeks gips gieten in een geprinte mal, zonder siliconen.
+// Open zijde boven. Bodem = plaat + alles onder de tanden/groeven (met de holtevorm);
+// 4 wanden (verstek 45°) dragen de tand/groef-negatieven en gaan loodrecht op hun naad open.
+export function printMold(shape, plain, dir, cell, opts = {}) {
+  const wt = opts.wall ?? 4, base = opts.base ?? 3, ins = opts.inset ?? 7;
+  const flip = (s) => orientDown(s, dir).rotate(180, [0, 0, 0], [1, 0, 0]);
+  let g = flip(shape);
+  const [mn, mx] = g.boundingBox.bounds;
+  const t = [-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]];
+  g = g.translate(t);
+  const H = mx[2] - mn[2], top = base + H;
+  const bx = [mn[0] + t[0], mx[0] + t[0]], by = [mn[1] + t[1], mx[1] + t[1]];
+  let c0 = [bx[0], by[0]], c1 = [bx[1], by[1]];
+  if (cell) {
+    const [a, b] = flip(makeBox(cell[0], cell[1])).boundingBox.bounds;
+    c0 = [a[0] + t[0], a[1] + t[1]]; c1 = [b[0] + t[0], b[1] + t[1]];
+  }
+  const X0 = bx[0] - wt, X1 = bx[1] + wt, Y0 = by[0] - wt, Y1 = by[1] + wt;
+  const block = makeBox([X0, Y0, 0], [X1, Y1, top]);
+  const mold = block.cut(g.clone());
+  // hoogte waar de wanden beginnen: net onder de laagste tand/groef
+  let zf = null;
+  if (plain && plain !== shape) {
+    const p = flip(plain).translate(t);
+    for (const f of [g.clone().cut(p.clone()), p.cut(g.clone())]) {
+      if (!voidShape(f)) zf = Math.min(zf ?? Infinity, f.boundingBox.bounds[0][2] - 1);
+    }
+  }
+  let ix0 = c0[0] + ins, ix1 = c1[0] - ins, iy0 = c0[1] + ins, iy1 = c1[1] - ins;
+  if (ix1 - ix0 < 2) { const m = (c0[0] + c1[0]) / 2; ix0 = m - 1; ix1 = m + 1; }
+  if (iy1 - iy0 < 2) { const m = (c0[1] + c1[1]) / 2; iy0 = m - 1; iy1 = m + 1; }
+  if (zf == null) {
+    // geen tanden: wanden beginnen boven de mal die onder het deel zit langs de naden
+    const inner = makeBox([ix0, iy0, -1], [ix1, iy1, top + 1]);
+    const strip = mold.clone().intersect(makeBox([c0[0], c0[1], base - 0.01], [c1[0], c1[1], top + 1])).cut(inner);
+    zf = voidShape(strip) ? base : strip.boundingBox.bounds[1][2];
+  }
+  zf = Math.max(base, Math.min(zf, top - 2));
+  const botReg = makeBox([X0 - 1, Y0 - 1, -1], [X1 + 1, Y1 + 1, zf]).fuse(makeBox([ix0, iy0, -1], [ix1, iy1, top + 1]));
+  const bottom = mold.clone().intersect(botReg.clone());
+  const ring = mold.cut(botReg);
+  const F = 1e4, h = top + 2;
+  const prism = (pts) => { let d = draw(pts[0]); for (const q of pts.slice(1)) d = d.lineTo(q); return d.close().sketchOnPlane('XY', -1).extrude(h); };
+  const sectors = [
+    ['+X', [1, 0], [[ix1, iy0], [ix1 + F, iy0 - F], [ix1 + F, iy1 + F], [ix1, iy1]]],
+    ['+Y', [0, 1], [[ix1, iy1], [ix1 + F, iy1 + F], [ix0 - F, iy1 + F], [ix0, iy1]]],
+    ['−X', [-1, 0], [[ix0, iy1], [ix0 - F, iy1 + F], [ix0 - F, iy0 - F], [ix0, iy0]]],
+    ['−Y', [0, -1], [[ix0, iy0], [ix0 - F, iy0 - F], [ix1 + F, iy0 - F], [ix1, iy0]]],
+  ];
+  const walls = [];
+  for (const [name, n, pts] of sectors) {
+    try {
+      const w = ring.clone().intersect(prism(pts));
+      if (!voidShape(w)) walls.push({ name, n, shape: w });
+    } catch { /* geen materiaal in deze sector */ }
+  }
+  return { kind: 'print', gips: g, bottom, walls, size: [X1 - X0, Y1 - Y0, top], zf, base };
 }

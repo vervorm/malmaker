@@ -5,7 +5,7 @@
   import { Viewer } from './lib/viewer.js';
   import * as G from './lib/geom.js';
   import { exportZip, exportPlates, download } from './lib/export.js';
-  import { castAnalysis, motherMold, motherEstimate, wallInfo, DIRS } from './lib/mother.js';
+  import { castAnalysis, motherMold, printMold, motherEstimate, wallInfo, DIRS } from './lib/mother.js';
   import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
   import { saveLast, loadLast } from './lib/lastfile.js';
   import { TESTVORMEN, testvorm } from './lib/testvormen.js';
@@ -42,7 +42,7 @@
     tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, fgFull: false, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
     chamfer: 0, pourAt: null, pourMode: 'strook', pourDraft: 5, lidAxis: 'auto', pourRim: 8, pourClearance: 0.5, stopCollar: 8,
-    motherExport: true, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopiesBy: {},
+    motherExport: true, motherKind: 'sil', pmWall: 4, pmBase: 3, pmInset: 7, motherSil: 10, motherBase: 2, motherWall: 2, motherFlange: 25, motherRibs: 1, motherRibH: 1, motherRibTol: 0.2, motherCopiesBy: {},
     patThick: 3, patMargin: 3, patClear: 0.2, patUnder: 0.5,
   };
   // ---------- instellingen bewaren (browser) ----------
@@ -125,7 +125,7 @@
   let masterRows = $state([]);
   let moldOuter = null;
   let masterCache = null; // {key, rows:[{uid, dir, mm}]}
-  const ROLES = [['gips', 'gipsdeel'], ['master', 'master (print)'], ['kader', 'kaderhelften'], ['siliconen', 'siliconen mal'], ['patroon', 'patroonplaat'], ['maat', 'maten']];
+  const ROLES = [['gips', 'gipsdeel'], ['printmal', 'printmal'], ['master', 'master (print)'], ['kader', 'kaderhelften'], ['siliconen', 'siliconen mal'], ['patroon', 'patroonplaat'], ['maat', 'maten']];
 
   function keyFor(i) {
     const b = G.bounds(solids[i]);
@@ -633,16 +633,24 @@
   function copiesOf(uid) { return Math.max(1, Math.round(mold.motherCopiesBy?.[uid] || 1)); }
   function setCopies(uid, v) { mold.motherCopiesBy = { ...(mold.motherCopiesBy || {}), [uid]: Math.max(1, Math.min(12, Math.round(Number(v) || 1))) }; }
   function estOf(p) {
+    if (mold.motherKind === 'print') {
+      const ax = [0, 1, 2].filter((a) => a !== p.pull.a);
+      return { side: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s)?.label, size: ax.map((a) => Math.round(p.dims[a] + 2 * (mold.pmWall || 0))), ml: '–' };
+    }
     const e = motherEstimate(p.dims, p.pull, p.volume, copiesOf(p.uid), { sil: mold.motherSil, wall: mold.motherWall, flange: mold.motherFlange, base: mold.motherBase, extraH: patFaces[p.uid] ? patFaces[p.uid].desc.z + (mold.patThick || 0) - p.dims[p.pull.a] : 0 });
     return { side: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s)?.label, size: e.size.map(Math.round), ml: e.silMl };
   }
-  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), JSON.stringify(Object.entries(patFaces).map(([u, f]) => [u, f.desc])), mold.patThick, mold.patMargin, mold.patClear, mold.patUnder].join('|'); }
+  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherKind, mold.pmWall, mold.pmBase, mold.pmInset, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), JSON.stringify(Object.entries(patFaces).map(([u, f]) => [u, f.desc])), mold.patThick, mold.patMargin, mold.patClear, mold.patUnder].join('|'); }
   function computeMasters() {
     const key = motherKey();
     if (masterCache?.key === key) return masterCache.rows;
     const rows = [];
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
       const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
+      if (mold.motherKind === 'print') {
+        rows.push({ uid: p.uid, dir: r.best, mm: printMold(p.shape, p.plain, r.best, p.cell, { wall: mold.pmWall, base: mold.pmBase, inset: mold.pmInset }), count: p.count });
+        continue;
+      }
       const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: copiesOf(p.uid), pieceVolume: p.volume, preview: true,
         pattern: patFaces[p.uid] ? { desc: patFaces[p.uid].desc, patId: patFaces[p.uid].patId, margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear, undercut: mold.patUnder } : null });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
@@ -654,8 +662,9 @@
     if (!moldInfo) return;
     await work('Masters en siliconen mallen berekenen…', async () => {
       const rows = computeMasters();
-      const colW = Math.max(...rows.map((r) => r.mm.size[0])) + 40;
-      const rowD = Math.max(...rows.map((r) => r.mm.size[1])) + 50;
+      const pk = mold.motherKind === 'print' ? 30 : 0;
+      const colW = Math.max(...rows.map((r) => r.mm.size[0])) + 40 + pk;
+      const rowD = Math.max(...rows.map((r) => r.mm.size[1])) + 50 + pk;
       const items = [];
       let hasPlates = false, lowY = 0;
       const msh = (sh) => ({ mesh: sh.mesh({ tolerance: 0.2, angularTolerance: 0.3 }), edges: sh.meshEdges({ tolerance: 0.2, angularTolerance: 0.3 }) });
@@ -663,6 +672,18 @@
       rows.forEach((r, i) => {
         const x = i * colW, color = parts.find((q) => q.uid === r.uid)?.color || '#c8b89a';
         items.push({ uid: r.uid, role: 'label', label: `${r.uid} ×${r.count} · open ${r.dir.label}`, labelAt: [-colW * 0.45, 0, 0], labelW: colW * 0.95, pos: [x, rowD * 0.75, 0] });
+        if (r.mm.kind === 'print') {
+          const mm = r.mm, gap = 12, ts = Math.max(6, colW * 0.08), e = ts * 0.8;
+          items.push({ uid: r.uid, role: 'gips', color, ...msh(mm.gips), pos: [x, 0, 0] });
+          items.push({ uid: r.uid, role: 'printmal', color: '#7d8fa6', ...msh(mm.bottom), pos: [x, -rowD, 0] });
+          for (const w of mm.walls) items.push({ uid: r.uid, role: 'printmal', color: '#9aa9bd', ...msh(w.shape), pos: [x + w.n[0] * gap, -rowD + w.n[1] * gap, 0] });
+          const [ow, od, oh] = mm.size;
+          items.push({ uid: r.uid, role: 'maat', pos: [x, -rowD, 0], dims: [
+            { a: [-ow / 2, -od / 2 - gap - e, 0], b: [ow / 2, -od / 2 - gap - e, 0], text: fmt(ow), tick: [0, 1, 0], size: ts },
+            { a: [ow / 2 + gap + e, -od / 2, 0], b: [ow / 2 + gap + e, od / 2, 0], text: fmt(od), tick: [1, 0, 0], size: ts },
+            { a: [ow / 2 + gap + e, -od / 2 - gap, 0], b: [ow / 2 + gap + e, -od / 2 - gap, oh], text: fmt(oh), tick: [1, 0, 0], size: ts }] });
+          return;
+        }
         items.push({ uid: r.uid, role: 'gips', color, ...msh(r.mm.gipsUp), pos: [x, 0, 0] });
         items.push({ uid: r.uid, role: 'master', color: '#7d8fa6', ...msh(r.mm.masterOnPlate), pos: [x, -rowD, 0] });
         items.push({ uid: r.uid, role: 'kader', color: '#9a9a9a', opacity: 0.35, ...msh(r.mm.frame), pos: [x, -rowD, 0] });
@@ -708,10 +729,10 @@
       });
       viewer.setMother(items);
       viewer.setHidden(new Set(hiddenUids), new Set(hiddenRoles));
-      masterRows = [...rows.map((r) => ({ uid: r.uid, side: r.dir.label, ml: r.mm.silMl, size: r.mm.size.map(Math.round) })),
+      masterRows = [...rows.map((r) => ({ uid: r.uid, side: r.dir.label, ml: r.mm.silMl ?? '–', size: r.mm.size.map(Math.round) })),
         ...prints.map((p) => ({ uid: p.uid, side: 'print', ml: '–', size: p.dims.map(Math.round) }))];
       view = 'master';
-      viewer.fit({ min: [-colW / 2, hasPlates ? Math.min(-3.2 * rowD, lowY) : -2.5 * rowD, 0], max: [(rows.length + prints.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
+      viewer.fit({ min: [-colW / 2, hasPlates ? Math.min(-3.2 * rowD, lowY) : mold.motherKind === 'print' ? -1.6 * rowD : -2.5 * rowD, 0], max: [(rows.length + prints.length - 0.5) * colW, rowD, Math.max(...rows.map((r) => r.mm.size[2]))] }, 0.75);
     });
   }
   function closeMasters() {
@@ -746,7 +767,7 @@
     await work('Exporteren…', async () => {
       const { seams } = cutsAndSeams();
       await exportZip({ pieces: moldPieces, variant, name: fileName || 'mal',
-        mother: mold.motherExport ? { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copiesBy: $state.snapshot(mold.motherCopiesBy), plates: allPlates, rows: computeMasters() } : null,
+        mother: mold.motherExport ? { kind: mold.motherKind, print: { wall: mold.pmWall, base: mold.pmBase, inset: mold.pmInset }, sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copiesBy: $state.snapshot(mold.motherCopiesBy), plates: allPlates, rows: computeMasters() } : null,
         params: { bestand: fileName, assen: $state.snapshot(axes), naden: seams, mal: $state.snapshot(mold) } });
     });
   }
@@ -792,7 +813,7 @@
       </div>
     {:else if step === 3 && moldInfo}
       <div class="topact">
-        <button class="primary" disabled={!!busy} onclick={openMasters}>{view === 'master' ? 'Masters opnieuw berekenen' : 'Masters en siliconen mallen berekenen'}</button>
+        <button class="primary" disabled={!!busy} onclick={openMasters}>{mold.motherKind === 'print' ? (view === 'master' ? 'Printmallen opnieuw berekenen' : 'Printmallen berekenen') : view === 'master' ? 'Masters opnieuw berekenen' : 'Masters en siliconen mallen berekenen'}</button>
       </div>
     {/if}
     {#if step === 1}
@@ -1046,6 +1067,18 @@
           <h2>Moedermallen</h2>
           <label class="row"><input type="checkbox" bind:checked={mold.motherExport} /> Moedermallen meeëxporteren</label>
           {#if mold.motherExport}
+            <div class="toggle">
+              <button class:on={mold.motherKind !== 'print'} onclick={() => (mold.motherKind = 'sil')}>Siliconen</button>
+              <button class:on={mold.motherKind === 'print'} onclick={() => (mold.motherKind = 'print')}>Printmal</button>
+            </div>
+          {/if}
+          {#if mold.motherExport && mold.motherKind === 'print'}
+            <div class="grid2">
+              <label>Wand<input type="number" min="1" step="0.5" bind:value={mold.pmWall} /></label>
+              <label>Bodem<input type="number" min="1" step="0.5" bind:value={mold.pmBase} /></label>
+              <label title="Wanden reiken zoveel voorbij de naad naar binnen">Inzet wand<input type="number" min="1" step="0.5" bind:value={mold.pmInset} /></label>
+            </div>
+          {:else if mold.motherExport}
             <div class="grid2">
               <label title="Siliconen rondom en boven de master">Siliconen dikte<input type="number" min="3" step="1" bind:value={mold.motherSil} /></label>
               <label>Bodem<input type="number" min="1.5" step="0.5" bind:value={mold.motherBase} /></label>
@@ -1056,6 +1089,7 @@
               <label>Speling rib<input type="number" min="0" step="0.05" bind:value={mold.motherRibTol} /></label>
             </div>
           {/if}
+          {#if mold.motherKind !== 'print'}
           <div class="card">
             <div class="cardhead"><h3>Patroonplaten</h3>
               <button class={pickWall ? 'primary small' : 'ghost small'} onclick={startPickWall}>{pickWall ? 'Klaar' : 'Wand aanduiden'}</button>
@@ -1097,6 +1131,7 @@
               <label title="Uitsparing en plaat worden naar onder toe zoveel breder: de siliconen houdt de plaat vast">Achtersnede<input type="number" min="0" step="0.1" bind:value={mold.patUnder} /></label>
             </div>
           </div>
+          {/if}
           <table class="mlist" class:computed={view === 'master'}>
             <thead><tr><th></th><th>Onderdeel</th><th>×</th><th title="Stuks per siliconen mal">/mal</th><th>open</th><th title="Buitenmaat kader (mm)">kader</th><th title="Siliconen (ml)">ml</th></tr></thead>
             <tbody>
@@ -1111,7 +1146,7 @@
                 </tr>
               {/each}
             </tbody>
-            <tfoot><tr><td colspan="6">siliconen totaal</td><td><b>{parts.filter((q) => q.type === 'mal').reduce((t, q) => t + estOf(q).ml, 0)}</b></td></tr></tfoot>
+            {#if mold.motherKind !== 'print'}<tfoot><tr><td colspan="6">siliconen totaal</td><td><b>{parts.filter((q) => q.type === 'mal').reduce((t, q) => t + estOf(q).ml, 0)}</b></td></tr></tfoot>{/if}
           </table>
             <button class="primary" onclick={doExport}>Exporteer STL + STEP + stuklijst (zip)</button>
             <button class="ghost" onclick={() => goStep(2)}>← Terug naar de maldelen</button>
@@ -1132,7 +1167,7 @@
         <label><input type="checkbox" bind:checked={showVorm} /> vorm</label>
       {/if}
       {#if view === 'master'}
-        {#each ROLES as [r, name]}<label><input type="checkbox" checked={!hiddenRoles.includes(r)} onchange={() => toggleRole(r)} /> {name}</label>{/each}
+        {#each ROLES.filter(([r]) => (mold.motherKind === 'print' ? ['gips', 'printmal', 'maat'] : ROLES.map((q) => q[0]).filter((q) => q !== 'printmal')).includes(r)) as [r, name]}<label><input type="checkbox" checked={!hiddenRoles.includes(r)} onchange={() => toggleRole(r)} /> {name}</label>{/each}
       {:else if moldInfo && step !== 1}
         <label><input type="checkbox" bind:checked={showMold} /> maldelen</label>
         <label class="slider">uiteen <input type="range" min="0" max="80" bind:value={explode} /></label>

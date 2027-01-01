@@ -204,3 +204,11 @@ Waarschuwing "geen horizontale locks" prominent: rode balk onder de genereerknop
 ## v2.0.10
 Stap 1: kaart **Variaties**. Raster X × Y (+0..+3) met de buitenmaat van de vorm, Z als rij erboven. Eén klik zet de
 herhalingen: alle herhaalbare elementen van die as (elk vlak bij 1 vlak, elke ruimte bij 2+ vlakken) krijgen hetzelfde aantal.
+
+## v2.2.0
+Stap 3: keuze **Siliconen / Printmal**. Printmal = gips rechtstreeks in een geprinte mal, zonder siliconen.
+Per uniek deel, open zijde boven: een **bodem** (plaat + holtevorm, tot net onder de laagste tand/groef) en
+**4 wanden** (verstek 45°) met de tand/groef-negatieven. Elke wand gaat loodrecht op zijn naad open, daarna til je
+het deel recht uit de bodem. Parameters: Wand (4), Bodem (3), Inzet wand (7: hoe ver de wand voorbij de naad naar
+binnen reikt, moet groter zijn dan de groefdiepte). Export: `printmal/<deel>-bodem.stl` en `-wand±X/±Y.stl`.
+Controle: `node scripts/nt/printmal-check.mjs` schuift elke wand uit en tilt het deel uit de bodem (botsing = 0).

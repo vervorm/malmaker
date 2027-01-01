@@ -1105,6 +1105,6 @@ function classify(pieces) {
 
 export function partsList(pieces) {
   const m = new Map();
-  for (const p of pieces) if (!m.has(p.uid)) m.set(p.uid, { uid: p.uid, count: p.count, dims: p.dims, volume: p.volume, shape: p.shape, plain: p.plain || p.shape, master: p.master || null, type: p.type, keys: p.keys, pull: p.pull });
+  for (const p of pieces) if (!m.has(p.uid)) m.set(p.uid, { uid: p.uid, count: p.count, dims: p.dims, volume: p.volume, shape: p.shape, plain: p.plain || p.shape, master: p.master || null, type: p.type, keys: p.keys, pull: p.pull, cell: p.cell || null });
   return [...m.values()].sort((a, b) => a.uid.localeCompare(b.uid));
 }

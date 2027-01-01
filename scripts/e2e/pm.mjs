@@ -1,0 +1,30 @@
+import { createRequire } from 'node:module';
+const require = createRequire('/usr/local/lib/node_modules/');
+const { chromium } = require('playwright');
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, acceptDownloads: true });
+const logs = []; page.on('pageerror', e => logs.push('PAGEERR ' + e.message)); page.on('console', m => m.type()==='error' && logs.push('ERR '+m.text()));
+await page.goto('http://localhost:4173/');
+await page.evaluate(() => localStorage.clear()); await page.reload();
+await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
+const src = process.argv[2] || '/tmp/cube-foot.step';
+if (src.startsWith('tv:')) await page.click(`.testvormen button:has-text("${src.slice(3)}")`); else await page.setInputFiles('input[type=file] >> nth=0', src);
+await page.waitForSelector('.axis', { timeout: 60000 });
+await page.setInputFiles('input[accept=".json"]', process.argv[3] || '/tmp/cf.json'); await page.waitForTimeout(1500);
+await page.click('.steps button >> nth=1'); await page.click('.topact button.primary');
+await page.waitForSelector('table', { timeout: 240000 }); await page.waitForTimeout(800);
+await page.click('.steps button >> nth=2'); await page.waitForTimeout(500);
+await page.click('button:has-text("Printmal")');
+const t0 = Date.now();
+await page.click('.topact button.primary');
+await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 600000 });
+console.log('calc s', (Date.now()-t0)/1000);
+await page.waitForTimeout(1000); await page.screenshot({ path: '/tmp/pm.png' });
+const only = process.argv[4];
+if (only) { const n = await page.$$eval('.mlist tbody tr', trs => trs.length);
+  for (let i = 0; i < n; i++) { const t = await page.textContent(`.mlist tbody tr >> nth=${i}`); if (!t.includes(only)) await page.click(`.mlist tbody tr >> nth=${i} >> .eye`); }
+  await page.waitForTimeout(800); await page.screenshot({ path: '/tmp/pm1.png' }); }
+const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 600000 }), page.click('button:has-text("Exporteer")')]);
+await dl.saveAs('/tmp/pm.zip');
+console.log(logs.join('\n'));
+await browser.close();
