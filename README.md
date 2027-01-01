@@ -245,3 +245,7 @@ instelbare maten; randen of vlakken aanklikken om af te ronden.
 ## v2.5.1
 Kaart **Voet**: toggle **Naden door voet** (Aan / Uit, standaard Aan). Uit = geen verplichte X/Y-naden door het standvlak, zodat een
 cilinder met voet uit gesloten ringen kan bestaan (printmal). Wordt mee bewaard met de instellingen.
+
+## v2.6.0 (branch `printmal`)
+Printmal: aantal **Ribben** instelbaar (bodem, onderflens en naadflenzen). De staande rib op de naadflens is nu een driehoek van 45°
+zoals op de bodem; in v2.3.0 t/m v2.5.1 stond daar per vergissing een rechthoek.

@@ -322,7 +322,9 @@ export function printDir(shape, plain, pull, feats = lockFeatures(shape, plain))
 
 export function printMold(shape, plain, pull, opts = {}) {
   const wt = opts.wall ?? 5, base = opts.base ?? 3, fl = opts.flange ?? 20, ft = Math.max(3, opts.flangeT ?? wt);
-  const tol = Math.max(0, opts.ribTol ?? 0.2), rh = Math.max(0.2, Math.min(opts.ribH ?? 1, base * 0.6, ft * 0.5, fl / 5)), gh = rh + tol * Math.SQRT2;
+  const tol = Math.max(0, opts.ribTol ?? 0.2), g0 = tol * Math.SQRT2;
+  const nr = Math.max(1, Math.round(opts.ribs ?? 1)), ribAt = Array.from({ length: nr }, (_, i) => fl * (i + 1) / (nr + 1)); // ribben verdeeld over de flens
+  const rh = Math.max(0.2, Math.min(opts.ribH ?? 1, ft * 0.8 - g0, fl / (2 * (nr + 1)) - g0)), gh = rh + g0;
   const wf = lockFeatures(shape, plain), dir = printDir(shape, plain, pull, wf);
   const flip = (s) => orientDown(s, dir).rotate(180, [0, 0, 0], [1, 0, 0]);
   const p0 = flip(plain), [mn, mx] = p0.boundingBox.bounds;
@@ -348,11 +350,11 @@ export function printMold(shape, plain, pull, opts = {}) {
   for (const f of at('F', [0, 0, -1])) bottom = bottom.fuse(f.solid.clone());
   for (const f of at('M', [0, 0, -1])) bottom = bottom.cut(f.solid.clone());
   // driehoekrib rondom op de plaat, groef onder de flens
-  const ring = (h) => {
-    const r = fl / 2, R = (d, z) => drawRectangle(ox1 - ox0 + 2 * (r + d), oy1 - oy0 + 2 * (r + d)).translate((ox0 + ox1) / 2, (oy0 + oy1) / 2).sketchOnPlane('XY', z);
+  const ring = (r, h) => {
+    const R = (d, z) => drawRectangle(ox1 - ox0 + 2 * (r + d), oy1 - oy0 + 2 * (r + d)).translate((ox0 + ox1) / 2, (oy0 + oy1) / 2).sketchOnPlane('XY', z);
     return R(h, bt).loftWith(R(0, bt + h), { ruled: true }).cut(R(-h, bt).loftWith(R(0, bt + h), { ruled: true }));
   };
-  bottom = bottom.fuse(ring(rh));
+  for (const r of ribAt) bottom = bottom.fuse(ring(r, rh));
 
   // kader
   const sides = [[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0]];
@@ -366,12 +368,14 @@ export function printMold(shape, plain, pull, opts = {}) {
     const strip = prism([[A[0] + o[0], A[1] + o[1]], [B[0] + o[0], B[1] + o[1]], [B[0] - o[0], B[1] - o[1]], [A[0] - o[0], A[1] - o[1]]], bt, top);
     frame = frame.fuse(strip.intersect(box(ox0 - fl, oy0 - fl, bt, ox1 + fl, oy1 + fl, top)));
   }
-  frame = frame.cut(inside()).cut(ring(gh));
+  frame = frame.cut(inside());
+  for (const r of ribAt) frame = frame.cut(ring(r, gh));
   for (const n of sides) for (const f of at('M', n)) frame = frame.cut(f.solid.clone());
-  // staande rib op de naadflens: ruit met het hart op de naad
-  const rib = (k, h) => {
-    const [sx, sy, X, Y] = corners[k], e = Math.max(Math.abs(X) - cx, Math.abs(Y) - cy) + fl * 0.5, c = [sx * (cx + e), sy * (cy + e)], r = h / q;
-    return prism([[c[0] + r, c[1]], [c[0], c[1] + r], [c[0] - r, c[1]], [c[0], c[1] - r]], bt + ft, top);
+  // staande rib op de naadflens: driehoek van 45°, zoals op de bodem. De naad loopt over de diagonaal, dus is een
+  // ruit met het hart op de naad (halve diagonaal h) een vierkant evenwijdig aan X en Y; elke kant toont de helft.
+  const rib = (k, r, h) => {
+    const [sx, sy, X, Y] = corners[k], e = Math.max(Math.abs(X) - cx, Math.abs(Y) - cy) + r, c = [sx * (cx + e), sy * (cy + e)], m = h * q;
+    return box(c[0] - m, c[1] - m, bt + ft, c[0] + m, c[1] + m, top);
   };
   const F = 2000, C = corners.map(([sx, sy]) => [sx * cx, sy * cy]), far = (k) => [C[k][0] + corners[k][0] * F, C[k][1] + corners[k][1] * F];
   const parts = four
@@ -383,7 +387,7 @@ export function printMold(shape, plain, pull, opts = {}) {
     const poly = four ? [C[from], far(from), far(to), C[to]] : [C[from], far(from), ...mid.map(far), far(to), C[to]];
     let w = frame.clone().intersect(prism(poly, -1, top + 1));
     for (const s of sides) if (four && s[0] === n[0] && s[1] === n[1]) for (const f of at('F', s)) w = w.fuse(f.solid.clone());
-    w = w.fuse(rib(from, rh).intersect(frame.clone())).cut(rib(to, gh));
+    for (const r of ribAt) w = w.fuse(rib(from, r, rh).intersect(frame.clone())).cut(rib(to, r, gh));
     const l = Math.hypot(...n);
     walls.push({ name, n: n.map((v) => v / l), shape: w });
   }

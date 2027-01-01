@@ -760,7 +760,7 @@
     for (const p of G.partsList(moldPieces).filter((q) => q.type === 'mal')) {
       const r = { best: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s) };
       if (mold.motherKind === 'print') {
-        const mm = printMold(p.shape, p.plain, p.pull, { wall: mold.pmWall, base: mold.pmBase, flange: mold.pmFlange, ribH: mold.motherRibH, ribTol: mold.motherRibTol });
+        const mm = printMold(p.shape, p.plain, p.pull, { wall: mold.pmWall, base: mold.pmBase, flange: mold.pmFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol });
         rows.push({ uid: p.uid, dir: mm.dir, mm, count: p.count });
         continue;
       }
@@ -1227,6 +1227,7 @@
               <label>Wand<input type="number" min="1" step="0.5" bind:value={mold.pmWall} /></label>
               <label>Bodem<input type="number" min="1" step="0.5" bind:value={mold.pmBase} /></label>
               <label>Flens<input type="number" min="8" step="1" bind:value={mold.pmFlange} /></label>
+              <label>Ribben<input type="number" min="1" max="6" step="1" bind:value={mold.motherRibs} /></label>
               <label>Rib hoogte<input type="number" min="0.4" step="0.1" bind:value={mold.motherRibH} /></label>
               <label>Speling rib<input type="number" min="0" step="0.05" bind:value={mold.motherRibTol} /></label>
             </div>
