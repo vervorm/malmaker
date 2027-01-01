@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="150mm" viewBox="0 0 400 300">
+  <defs><clipPath id="c"><rect width="400" height="300"/></clipPath></defs>
+  <rect width="400" height="300" fill="#fff"/>
+  <g transform="translate(40 30)">
+    <path d="M0 0 H200 A40 40 0 0 1 240 40 V160 H100 V220 H0 Z" fill="#ddd" stroke="#000"/>
+    <circle cx="60" cy="160" r="25"/>
+  </g>
+</svg>

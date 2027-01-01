@@ -8,7 +8,10 @@
   import { castAnalysis, motherMold, printMold, motherEstimate, wallInfo, DIRS } from './lib/mother.js';
   import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
   import { saveLast, loadLast } from './lib/lastfile.js';
-  import { BASISVORMEN, MAAT_MIN, MAAT_MAX, nieuweBasis, leesBasis, randen, randenBijPunt, wisselRanden, maakBasis, verplaats } from './lib/basisvormen.js';
+  import { BASISVORMEN, MAAT_MIN, MAAT_MAX, nieuweBasis, leesBasis, randen, randenBijPunt, wisselRanden, maakBasis, verplaats, matenVan, zetMaten, naamVan } from './lib/basisvormen.js';
+  import { profielUitSvg, wijzigProfiel, zetPunten, kader } from './lib/profiel.js';
+  import { leesSvg } from './lib/svg.js';
+  import ProfielEditor from './lib/ProfielEditor.svelte';
   import { VOET_DEFAULTS, addVoet, splitVoet, voetNaden } from './lib/voet.js';
 
   const AX = ['X', 'Y', 'Z'];
@@ -232,6 +235,7 @@
   // ---------- bestand ----------
   async function onFile(file, restore = null) {
     if (!file) return;
+    if (/\.svg$/i.test(file.name)) return onSvg(file);
     if (!restore) await saveLast({ name: file.name, data: await file.arrayBuffer(), basis: null, solid: null, mold: false, step: 1 });
     await work('STEP-bestand inlezen…', async () => {
       const ext = file.name.toLowerCase().split('.').pop();
@@ -249,6 +253,16 @@
       const want = restore?.solid;
       selectSolid(want != null && solids[want] ? want : solidList[0].i);
     });
+  }
+  // SVG: draaien rond de geraden as; lukt dat niet, dan extruderen
+  async function onSvg(file) {
+    let b;
+    error = '';
+    try {
+      b = profielUitSvg(leesSvg(await file.text()), file.name.replace(/\.[^.]+$/, ''), $state.snapshot(basisPer.profiel));
+    } catch (e) { error = 'SVG inlezen mislukt: ' + (e.message || e); return; }
+    try { maakBasis(b); } catch { b = { ...b, wijze: 'extruderen' }; }
+    if (await openBasis(b)) mold.rim = 0; // nieuw bestand, zoals bij een STEP
   }
   // herladen: laatste vorm opnieuw inlezen, en de maldelen opnieuw genereren als die er waren
   async function restoreLast() {
@@ -276,7 +290,7 @@
     clearTimeout(timer);
     // bewaarde snijvlakken van deze vorm en van de basisvormen vergeten; de volgende vorm start ook leeg
     const st = readStore();
-    wisVormen(st, [fileName, ...BASISVORMEN.map((v) => v.id)]); st.leeg = true; writeStore(st);
+    wisVormen(st, [fileName, ...BASISVORMEN.map((v) => v.id), ...Object.values(basisPer).map(naamVan)]); st.leeg = true; writeStore(st);
     shapeKey = '';
     for (const k of Object.keys(basisPer)) delete basisPer[k];
     clearMold();
@@ -309,10 +323,10 @@
   let rondModus = $state(false);  // randen aanklikken
   let rondR = $state(5);
   const basisPer = {};            // laatste stand per basisvorm, om heen en weer te kunnen wisselen
-  let basisDef = $derived(basis && BASISVORMEN.find((v) => v.id === basis.id));
+  let svgKiezer = $state(null);
   let rondGroepen = $derived.by(() => {
-    const g = new Map();
-    for (const [k, r] of Object.entries(basis?.rand || {})) g.set(r, [...(g.get(r) || []), k]);
+    const g = new Map(), er = basis ? randen($state.snapshot(basis)).map((r) => r.key) : [];
+    for (const [k, r] of Object.entries(basis?.rand || {}).filter(([k]) => er.includes(k))) g.set(r, [...(g.get(r) || []), k]);
     return [...g].sort((p, q) => p[0] - q[0]);
   });
   async function kiesBasis(id) {
@@ -320,12 +334,13 @@
     await openBasis(basisPer[id] || nieuweBasis(id));
   }
   async function openBasis(b, restore = null) {
-    await work('Basisvorm maken…', async () => {
+    return work('Basisvorm maken…', async () => {
       const s = maakBasis(b);
-      if (!restore) await saveLast({ name: `${b.id}.step`, data: null, basis: b, solid: 0, mold: false, step: 1 });
+      if (!restore) await saveLast({ name: `${naamVan(b)}.step`, data: null, basis: b, solid: 0, mold: false, step: 1 });
       solids = [s]; solidList = [{ i: 0, label: '#1' }];
-      fileName = b.id; basis = b; basisPer[b.id] = b; rondModus = false;
+      fileName = naamVan(b); basis = b; basisPer[b.id] = b; rondModus = false;
       selectSolid(0);
+      return true;
     });
   }
   // maat of afronding gewijzigd: vorm opnieuw maken, snijvlakken en herhalingen blijven staan
@@ -349,15 +364,25 @@
       if (ax.extra.trim()) ax.extra = ax.extra.split(/[;, ]+/).filter(Boolean).map((v) => (Number.isFinite(Number(v)) ? verplaats(Number(v), oud[a], nu) : v)).join('; ');
     });
     shapeKey = keyFor(0);
-    saveLast({ name: `${nieuw.id}.step`, data: null, basis: $state.snapshot(nieuw), solid: 0 });
+    saveLast({ name: `${naamVan(nieuw)}.step`, data: null, basis: $state.snapshot(nieuw), solid: 0 });
     clearMold();
     refreshVariant();
   }
   function zetMaat(k, el) {
     const v = Math.round(Number(el.value) * 100) / 100;
-    if (v >= MAAT_MIN && v <= MAAT_MAX && v !== basis.maten[k]) wijzigBasis({ ...$state.snapshot(basis), maten: { ...$state.snapshot(basis).maten, [k]: v } });
+    const b = $state.snapshot(basis), maten = el.value.trim() && v !== b.maten[k] ? zetMaten(b, k, v) : null;
+    if (maten) wijzigBasis({ ...b, maten });
     el.value = basis.maten[k]; // geweigerde waarde terugzetten
   }
+  // profiel: andere bron, wijze, as of omtrek is een andere vorm; punten slepen is dezelfde vorm met een andere lijn
+  async function zetProfiel(d) {
+    const b = $state.snapshot(basis);
+    if (Object.entries(d).every(([k, v]) => b[k] === v)) return;
+    if (d.bron === 'svg' && !b.omtrekken.length) { svgKiezer.click(); return; }
+    if (rondModus) wisselRondModus();
+    await openBasis(wijzigProfiel(b, d));
+  }
+  const omtrekNaam = (o, i) => { const k = kader($state.snapshot(o).s); return `#${i + 1}: ${[k.x1 - k.x0, k.y1 - k.y0].map((v) => Math.round(v * 10) / 10).join(' × ')}`; };
   const zetRand = (rand) => wijzigBasis({ ...$state.snapshot(basis), rand });
   function klikRanden(keys) {
     const r = Math.round(Number(rondR) * 100) / 100;
@@ -390,7 +415,7 @@
     solidIdx = i;
     saveLast({ solid: i });
     // zit er al een voet in de STEP, dan wordt dat de voet van de app
-    const eigen = splitVoet(solids[i]);
+    const eigen = basis ? null : splitVoet(solids[i]); // een basisvorm wordt telkens opnieuw gemaakt: voet in het profiel blijft vorm
     base = eigen ? eigen.base : solids[i];
     voet = { ...VOET_DEFAULTS, ...(eigen?.voet || {}) };
     hasBase = true;
@@ -985,16 +1010,55 @@
     <section>
       <h2>Vorm</h2>
       <label class="drop" ondragover={(e) => e.preventDefault()} ondrop={onDrop}>
-        <input type="file" accept=".step,.stp,.stl" disabled={!ocReady} onchange={(e) => { onFile(e.currentTarget.files[0]); e.currentTarget.value = ''; }} />
-        <span>{fileName && !basis ? fileName : 'Kies of sleep een STEP-bestand (STL als noodoptie)'}</span>
+        <input type="file" accept=".step,.stp,.stl,.svg" disabled={!ocReady} onchange={(e) => { onFile(e.currentTarget.files[0]); e.currentTarget.value = ''; }} />
+        <span>{fileName && !basis ? fileName : 'Kies of sleep een STEP-bestand of SVG-profiel (STL als noodoptie)'}</span>
       </label>
       <div class="toggle basisvormen">
         {#each BASISVORMEN as t}<button class:on={basis?.id === t.id} disabled={!ocReady || !!busy} onclick={() => kiesBasis(t.id)}>{t.label}</button>{/each}
       </div>
       {#if basis}
         <div class="card basis">
+          {#if basis.id === 'profiel'}
+            <div class="profielbar">
+              <div class="toggle small">
+                <button class:on={basis.bron === 'vrij'} disabled={!!busy} onclick={() => zetProfiel({ bron: 'vrij' })}>Vrij</button>
+                <button class:on={basis.bron === 'svg'} disabled={!!busy} onclick={() => zetProfiel({ bron: 'svg' })}>SVG</button>
+              </div>
+              {#if basis.bron === 'svg'}
+                <div class="toggle small">
+                  <button class:on={basis.wijze === 'roteren'} disabled={!!busy} onclick={() => zetProfiel({ wijze: 'roteren' })}>Roteren</button>
+                  <button class:on={basis.wijze === 'extruderen'} disabled={!!busy} onclick={() => zetProfiel({ wijze: 'extruderen' })}>Extruderen</button>
+                </div>
+              {/if}
+            </div>
+            <input type="file" accept=".svg,image/svg+xml" hidden bind:this={svgKiezer} onchange={(e) => { const f = e.currentTarget.files[0]; e.currentTarget.value = ''; if (f) onSvg(f); }} />
+            {#if basis.bron === 'svg'}
+              <div class="svgnaam"><span title={basis.naam}>{basis.naam}.svg</span><button class="ghost small" disabled={!!busy} onclick={() => svgKiezer.click()}>Ander bestand…</button></div>
+              {#if basis.omtrekken.length > 1}
+                <label class="row">Omtrek
+                  <select value={basis.keus} disabled={!!busy} onchange={async (e) => { const el = e.currentTarget; await zetProfiel({ keus: Number(el.value) }); el.value = basis.keus; }}>
+                    {#each basis.omtrekken as o, i}<option value={i}>{omtrekNaam(o, i)}</option>{/each}
+                  </select>
+                </label>
+              {/if}
+            {/if}
+            <ProfielEditor {basis} uit={!!busy || rondModus} onpunten={(p) => wijzigBasis(zetPunten($state.snapshot(basis), p))} />
+            {#if basis.bron === 'vrij'}
+              <div class="profielbar"><button class="ghost small" disabled={!!busy || rondModus} onclick={() => wijzigBasis(zetPunten($state.snapshot(basis), [{ t: 0, s: 1 }, { t: 1, s: 1 }]))}>Recht maken</button></div>
+            {:else}
+              <div class="profielbar">
+                {#if basis.wijze === 'roteren'}
+                  <span>As</span>
+                  <div class="toggle small">
+                    {#each ['links', 'midden', 'rechts'] as as}<button class:on={basis.as === as} disabled={!!busy} onclick={() => zetProfiel({ as })}>{as}</button>{/each}
+                  </div>
+                {/if}
+                <label class="row vast"><input type="checkbox" checked={basis.vast} onchange={(e) => { basis = { ...$state.snapshot(basis), vast: e.currentTarget.checked }; basisPer.profiel = basis; saveLast({ basis: $state.snapshot(basis) }); }} />Verhouding vast</label>
+              </div>
+            {/if}
+          {/if}
           <div class="maten">
-            {#each basisDef.maten as [k, label] (basis.id + k)}<label>{label}<input type="number" min={MAAT_MIN} max={MAAT_MAX} step="5" value={basis.maten[k]} onchange={(e) => zetMaat(k, e.currentTarget)} /></label>{/each}
+            {#each matenVan(basis) as [k, label] (basis.id + k)}<label>{label}<input type="number" min={k === 'a' ? 0 : MAAT_MIN} max={MAAT_MAX} step="5" value={basis.maten[k]} onchange={(e) => zetMaat(k, e.currentTarget)} /></label>{/each}
           </div>
           <div class="rondbar">
             <button class:on={rondModus} onclick={wisselRondModus}>{rondModus ? 'Klaar' : 'Randen afronden'}</button>
