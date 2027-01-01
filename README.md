@@ -147,10 +147,10 @@ In stap 3 rekent de kolom ml live mee met "per mal" en de moedermal-instellingen
 https://vervorm.github.io/malmaker/ wordt bij elke push naar main automatisch gebouwd (.github/workflows/pages.yml).
 Eenmalig nodig: Settings → Pages → Source: "GitHub Actions".
 
-## Patroonplaten (wandvariaties)
-Stap 3, kaart Patroonplaten:
+## Patronen (wandvariaties)
+Stap 3, kaart Patronen:
 - "+ patroon": laad een of meer hoogtekaarten (PNG/JPG, wit = hoog op de klei). Per patroon: naam, diepte, "passend" (beeld precies over de plaat) of herhalen met een breedte (mm).
-- "Wand aanduiden": klik in de 3D-mal op een wand aan de holtekant (plat, rechthoekig, raakt de vorm). Meteen verschijnt B × H (mm) = het zichtbare patroonvlak op de klei; stem je PNG daarop af. Kies per wand het patroon. Eén wand per uniek maldeel.
+- "Wand aanduiden": klik in de 3D-mal op een wand aan de holtekant (plat en rechthoekig, of gebogen, zie v2.12.0; raakt de vorm). Meteen verschijnt B × H (mm) = het zichtbare patroonvlak op de klei; stem je PNG daarop af. Kies per wand het patroon. Eén wand per uniek maldeel.
 - Het beeld staat op de klei zoals je het tekent: boven = boven (vloer: boven = +Y), van buiten bekeken.
 - De master krijgt op die wand een verhoging met achtersnede, de siliconen mal dus een uitsparing. Per aangeduide wand exporteert de app een plaat voor elk toegevoegd patroon (`<deel>-patroonplaat-<patroon>-x<n>.stl`) plus een vlakke `<deel>-patroonplaat-blanco-x<n>.stl` voor gladde wanden. Patroon "blanco" in de tabel = uitsparing met vlakke plaat.
 - Instellingen: Plaatdikte, Rand, Speling plaat (rondom kleiner dan de uitsparing), Achtersnede.
@@ -279,3 +279,12 @@ want dat vlak wordt afgestreken en is anders een aansluitvlak.
 Voorstellenlijst, 3 punten, Vlak aanklikken, Raster en Extra naden zijn weg uit stap 1. Zie *Vlakken* bovenaan. Oude
 instellingenbestanden blijven werken: het raster wordt de extrusie-afstand, extra naden door de vorm worden gewone vlakken.
 Controle: `scripts/e2e/vlakken.mjs`.
+
+## v2.12.0: patronen op gebogen wanden
+- "Wand aanduiden" werkt ook op gebogen wanden (cilinder, kegel, vaas, profiel). Vlakken die vloeiend boven of naast elkaar aansluiten, horen samen bij de wand; een afronding onder 15 mm niet. B is de lengte langs de bocht (op het breedste punt), H langs het profiel.
+- Siliconen: losse gebogen plaat in een uitsparing, met achtersnede aan onder- en bovenrand. De plaat staat in de export rechtop.
+- Printmal: patroon (ook op vlakke wanden) op de kern van de bodem, zonder rand. Per patroon een eigen bodem `printmal/<deel>-bodem-<patroon>.stl`, naast de gladde `<deel>-bodem.stl`. Bodem en reliëf zijn twee overlappende lichamen in één STL; de slicer voegt ze samen.
+- "uitlopend" per patroon: volle diepte tot 45° van het midden, daarna afnemend naar de naad. Het reliëf is dan een hoogtekaart in de losrichting en haakt nooit. Uit = overal even diep, dat haakt aan de naad. Printmal: altijd uitlopend.
+- Herhalen op een gebogen wand (en in de printmal): de breedte wordt afgerond op een heel aantal per maldeel, zodat het patroon op de naad aansluit.
+- Geen patroon: gesloten ring (eerst over X of Y snijden), bocht krapper dan de plaatdikte, of printmal waarvan de holtevorm aan een zijwand zit.
+- Code: `src/lib/gebogen.js`. Controle: `node scripts/test-gebogen.mjs` en `scripts/e2e/gebogen.mjs`.

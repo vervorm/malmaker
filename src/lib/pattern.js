@@ -21,7 +21,7 @@ export async function loadHeightmap(file) {
 }
 
 // hoogte 0..1 op beeldcoördinaten (u, v), v = 0 onderaan het beeld; herhaalt (wrap) of klemt
-function sampler(hm, wrap) {
+export function sampler(hm, wrap) {
   return (u, v) => {
     if (wrap) { u %= 1; v %= 1; if (u < 0) u += 1; if (v < 0) v += 1; }
     else { u = Math.min(1, Math.max(0, u)); v = Math.min(1, Math.max(0, v)); }

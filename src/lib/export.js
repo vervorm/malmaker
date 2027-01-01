@@ -2,7 +2,10 @@ import { zipSync } from 'fflate';
 import { partsList, bounds } from './geom.js';
 import { castAnalysis, motherMold, printMoldParts, DIRS } from './mother.js';
 import { meshSTL } from './pattern.js';
+import { voegSamen } from './gebogen.js';
 
+// bestandsnamen voor patronen, elk één keer
+const namen = () => { const used = new Set(); return (t) => { let n = String(t).trim().replace(/[^\w.-]+/g, '_') || 'patroon'; while (used.has(n)) n += '_'; used.add(n); return n; }; };
 const bytes = async (blob) => new Uint8Array(await blob.arrayBuffer());
 
 export async function exportZip({ pieces, variant, name, params, mother = null }) {
@@ -16,6 +19,12 @@ export async function exportZip({ pieces, variant, name, params, mother = null }
     if (mother?.kind === 'print' && p.type === 'mal') {
       const mm = mother.rows.find((q) => q.uid === p.uid).mm;
       for (const [n, sh] of printMoldParts(mm)) files[`printmal/${p.uid}-${n}.stl`] = await bytes(sh.blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
+      // per patroon een eigen bodem: de bodem en het reliëf overlappen, de slicer voegt ze samen
+      const reliefs = mother.reliefs?.(p.uid, mm) || [], naam = namen();
+      if (reliefs.length) {
+        const bodem = mm.bottom.mesh({ tolerance: 0.05, angularTolerance: 0.2 });
+        for (const q of reliefs) files[`printmal/${p.uid}-bodem-${naam(q.name)}.stl`] = meshSTL(voegSamen(bodem, q.mesh));
+      }
       extra = [mm.dir.label, ''];
     } else if (mother && p.type === 'mal') {
       const cached = mother.rows?.find((q) => q.uid === p.uid);
@@ -25,10 +34,9 @@ export async function exportZip({ pieces, variant, name, params, mother = null }
       if (mm.silicone) files[`moedermal/${p.uid}-siliconen-ter-controle.stl`] = await bytes(mm.silicone.blobSTL({ binary: true, tolerance: 0.1, angularTolerance: 0.3 }));
       files[`moedermal/${p.uid}-kaderhelft-x2.stl`] = await bytes(mm.frame.clone().translate([0, 0, -mm.base]).blobSTL({ binary: true, tolerance: 0.05, angularTolerance: 0.2 }));
       if (mm.pattern && mother.plates) {
-        const safe = (t) => String(t).trim().replace(/[^\w.-]+/g, '_') || 'patroon';
-        const used = new Set();
+        const naam = namen();
         for (const q of mother.plates(mm.pattern)) {
-          let n = safe(q.name); while (used.has(n)) n += '_'; used.add(n);
+          const n = naam(q.name);
           if (q.mesh) files[`moedermal/${p.uid}-patroonplaat-${n}-x${mm.pattern.at.length}.stl`] = meshSTL(q.mesh);
         }
       }
