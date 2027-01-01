@@ -1,4 +1,4 @@
-// Profiel (sleeppunten en SVG) in de browser: vite preview op poort 4173, daarna node scripts/e2e/profiel.mjs <uitmap> <vrij|roteren|extruderen|svg> (delen kunnen tegelijk)
+// Profiel (sleeppunten en SVG) in de browser: vite preview op poort 4173, daarna node scripts/e2e/profiel.mjs <uitmap> <vrij|roteren|extruderen|svg|voet> (delen kunnen tegelijk)
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 const require = createRequire('/usr/local/lib/node_modules/');
@@ -86,6 +86,17 @@ if (deel === 'svg') {
   // bewaren en laden van instellingen
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Bewaar…")')]); const pad = uit + '/profiel.malmaker.json'; await dl.saveAs(pad);
   await klik('Kubus'); await page.setInputFiles('input[accept=".json"]', pad); await klaar(); assert.equal(await variant(), was);
+}
+if (deel === 'voet') { // afgeronde onderkant met een voetring, doormidden gesneden met naden door de voet
+  const ax = { planes: [{ pos: 0, count: 0 }], voet: true };
+  const data = { malmaker: 1, basis: { id: 'profiel', bron: 'vrij', punten: [{ t: 0, s: 0.72 }, { t: 0.21, s: 1 }, { t: 1, s: 0.46 }], maten: { b: 80, a: 0, h: 140 }, rand: {} }, voet: { on: true, h: 2, b: 3.5, rand: 2.5, hoek: 35 }, assen: [ax, ax, { planes: [{ pos: 29.4, count: 0 }] }] };
+  await page.setInputFiles('input[accept=".json"]', { name: 'v.malmaker.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) }); await klaar();
+  assert.equal(await variant(), '80 × 80 × 142 mm');
+  await klik('Randen afronden'); await page.evaluate(() => { const v = window.__viewer; v.camera.position.set(60, -250, -120); v.controls?.update(); }); await page.waitForTimeout(300);
+  await in3d([0, 0, 0]); assert.deepEqual(await groepen(), ['5:1 rand']); await klik('Klaar');
+  assert.equal(await page.locator('.voet .warn').count(), 0); assert.equal(await variant(), '80 × 80 × 142 mm'); await foto('voet');
+  await page.click('.steps button >> nth=1'); await page.click('.topact button.primary'); await page.waitForSelector('tbody tr', { timeout: 240000 }); await klaar();
+  const t = await page.$$eval('tbody tr', (r) => r.map((q) => q.querySelector('.cast')?.title || '')); console.log('voet', t.length, 'unieke delen;', t.filter((q) => !/^gietbaar/.test(q)), await fout()); await foto('voet-maldelen');
 }
 console.log('fouten:', logs.length ? logs.join('\n') : 'geen');
 await browser.close();

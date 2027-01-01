@@ -1,6 +1,6 @@
 // Voet: een ring onder het vlakke ondervlak van de vorm. De ring wordt gelegd op de variant (na het herhalen),
 // zodat hij altijd één doorlopende voet rond de hele vorm is en nooit mee gedupliceerd wordt.
-import { getOC, cast, loft, makeFace, makeBox, measureVolume, measureArea } from 'replicad';
+import { getOC, cast, loft, makeFace, makeBox, makeCircle, assembleWire, measureVolume, measureArea } from 'replicad';
 import { bounds, solidsOf } from './geom.js';
 
 // maten van de voet in cube-v3 (Steven)
@@ -15,6 +15,17 @@ function bottomFace(shape) {
   const z = bounds(shape).min[2];
   const fs = downFaces(shape).filter((f) => Math.abs(f.center.toTuple()[2] - z) < 1e-3);
   return fs.sort((a, b) => measureArea(b) - measureArea(a))[0] || null;
+}
+// Vlak binnen de buitenrand. Een afronding op een gebogen wand geeft een cirkel die OpenCascade als vrije kromme
+// bewaart; daar kan het geen evenwijdige rand van maken, dus wordt het weer een echte cirkel.
+function omtrekVlak(f) {
+  const w = f.clone().outerWire(), E = w.edges;
+  if (E.every((e) => e.geomType === 'CIRCLE' || e.geomType === 'LINE')) return makeFace(w);
+  const P = E.flatMap((e) => Array.from({ length: 24 }, (_, i) => e.pointAt((i + 0.5) / 24).toTuple()));
+  const [lo, hi] = f.boundingBox.bounds, c = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], R = P.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1]));
+  const r = R.reduce((a, b) => a + b, 0) / R.length;
+  if (Math.max(...R) - Math.min(...R) > 0.01) return makeFace(w);
+  return makeFace(assembleWire([makeCircle(r, [...c, P[0][2]], [0, 0, 1])]));
 }
 const areaOf = (w) => measureArea(makeFace(w.clone()));
 function offsetWire(face, d) {
@@ -50,7 +61,7 @@ export function makeVoet(shape, v) {
   const plain = { ...VOET_DEFAULTS, ...v };
   const f0 = bottomFace(shape);
   if (!f0) throw new Error('de vorm heeft geen vlakke onderkant');
-  const face = makeFace(f0.clone().outerWire());
+  const face = omtrekVlak(f0);
   const t = flare(plain), { h, b, rand } = plain;
   if (!(h > 0 && b > 0 && rand >= 0)) throw new Error('hoogte en breedte moeten groter zijn dan 0');
   const outer = taper(face, rand, rand + t, h);
@@ -67,7 +78,7 @@ export function voetNaden(shape, v, seams = [[], []]) {
   const f0 = bottomFace(shape);
   if (!f0) return none;
   const t = flare(v), a = v.rand + t, b = a + v.b;
-  if (!inset(makeFace(f0.clone().outerWire()), b + t)) return none; // volle voet: geen holte
+  if (!inset(omtrekVlak(f0), b + t)) return none; // volle voet: geen holte
   const [mn, mx] = f0.boundingBox.bounds;
   const at = (d) => [0, 1].map((x) => [mn[x] + d, mx[x] - d]);
   // ronde hoek: ligt het kruispunt van de naden naast de vorm, dan naar de binnenrand van het standvlak

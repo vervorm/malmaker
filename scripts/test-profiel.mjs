@@ -70,6 +70,17 @@ bij(maak(E).v, Math.PI * 40 * 25 * 70); maak({ ...E, rand: { boven0: 5, onder0: 
 const S = svg({ dicht: false, s: [[0, 0, 25, 0], [25, 0, 60, 40, 5, 70, 30, 110], [30, 110, 0, 110]] }, { as: 'links' });
 console.log('S', maak(S).d.map((v) => v.toFixed(2)).join(' × ')); maak({ ...S, rand: Object.fromEntries(B.randen(S).map((r) => [r.key, 4])) });
 assert.throws(() => maak(svg(poly(true, [0, 0], [50, 50], [50, 0], [0, 50]), { wijze: 'extruderen' })), /kruist/);
+// voet onder een afgeronde onderkant (Steven 1 jan 2027: 'de voet past niet' na afronden)
+const V = await import('../src/lib/voet.js');
+const voet = { on: true, h: 2, b: 3.5, rand: 2.5, hoek: 35 };
+const vaas = { ...vrij, punten: [{ t: 0, s: 0.72 }, { t: 0.21, s: 1 }, { t: 1, s: 0.46 }], maten: { b: 80, a: 0, h: 140 } };
+const ovaal = { ...E, maten: { ...E.maten } };
+for (const [n, b, key] of [['vaas', vaas, 'onder'], ['svg-lijn', S, B.randen(S).find((r) => r.pts[0][2] === 0).key], ['ovaal', ovaal, 'onder0']]) for (const r of [0, 1, 3, 5, 8]) {
+  const s = B.maakBasis({ ...b, rand: r ? { [key]: r } : {} }), m = V.addVoet(s, voet);
+  bij(m.boundingBox.bounds[0][2], -2, 1e-2);
+  // de naden gaan door het standvlak: symmetrisch en binnen de onderkant
+  for (const as of V.voetNaden(s, voet)) { assert.equal(as.length, 2, `${n} R${r}`); assert.ok(Math.abs(as[0] + as[1]) < 0.1 || n !== 'vaas'); }
+}
 // bewaren en lezen
 assert.deepEqual(B.leesBasis(JSON.parse(JSON.stringify({ ...L, rand: { s1: 5, onzin: 3 } }))), { ...L, rand: { s1: 5 } });
 assert.deepEqual(B.leesBasis(JSON.parse(JSON.stringify(vrij))), vrij);

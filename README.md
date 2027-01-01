@@ -276,3 +276,6 @@ Stap 1: basisvorm **Profiel**.
   voor een tekening van enkel de wand. **Extruderen** gaat langs Z; een gat in de omtrek telt niet mee.
 - Scherpe hoeken (knik groter dan 12°) zijn aan te klikken en af te ronden. Een voet die in het profiel getekend is, blijft deel van de vorm.
 - Voorbeelden: `voorbeelden/profiel-schaal.svg`, `voorbeelden/profiel-omtrek.svg`. Test: `node scripts/test-profiel.mjs`, in de browser `scripts/e2e/profiel.mjs`.
+
+## v2.9.1
+Voet onder een afgeronde onderkant van een gebogen profiel gaf "de voet past niet op de onderkant": opgelost.
