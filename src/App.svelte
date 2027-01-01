@@ -41,7 +41,7 @@
   let pickMsg = $state('');
 
   const MOLD_DEFAULTS = {
-    bed: 420, wall: 35, floor: 30, closed: false, lid: 25, rim: 10, pourD: 30, clearance: 0.3,
+    bed: 420, wall: 35, floor: 30, closed: false, lid: 25, rim: 0, pourD: 30, clearance: 0.3,
     keys: true, keyD: 8, keyH: 4, keyDraft: 5, keyMinDist: 10,
     tongue: true, fgWidth: 20, fgHeight: 5, fgDraft: 45, fgFull: false, tgDist: 12, tgWidth: 20, tgHeight: 5, tgDraft: 45,
     dovetail: false, dtLen: 30, dtWaist: 8, dtEnd: 14, dtDepth: 4,
@@ -54,6 +54,8 @@
   const readStore = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
   const writeStore = (st) => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch {} };
   const saved0 = readStore();
+  // gietrand is standaard 0 (Steven 1 jan 2027): de oude standaard van 10 mm die nog bewaard staat eenmalig weghalen
+  if (!saved0.rim0) { if (saved0.mal?.rim === 10) saved0.mal.rim = 0; saved0.rim0 = true; writeStore(saved0); }
   // oude moedermal-instellingen (los kader) vervangen door de nieuwe standaard (bodem + 2 kaderhelften)
   function migrateMal(m0) {
     const m = { ...(m0 || {}) };
@@ -202,11 +204,11 @@
       return `Snijvlak ${AX[sp.a]} = ${pl.pos} mm` + rep + '.';
     }
     const ex = ax.extra.split(/[;, ]+/).map(Number);
-    return `Malnaad ${AX[sp.a]} = ${Math.round(sp.pos * 100) / 100} mm` + (ex.includes(Math.round(sp.pos * 1000) / 1000) ? ' (extra naad).' : body && voetNaden(body, $state.snapshot(voet))[sp.a].includes(Math.round(sp.pos * 100) / 100) ? ' (door de voet).' : ' (uit het raster van ' + ax.raster + ' mm).');
+    return `Malnaad ${AX[sp.a]} = ${Math.round(sp.pos * 100) / 100} mm` + (ex.includes(Math.round(sp.pos * 1000) / 1000) ? ' (extra naad).' : body && ax.voet && voetNaden(body, $state.snapshot(voet))[sp.a].includes(Math.round(sp.pos * 100) / 100) ? ' (door de voet).' : ' (uit het raster van ' + ax.raster + ' mm).');
   }
 
   function newAxis() {
-    return { choice: -1, zone: null, planes: [], raster: 50, align: 'midden', offset: 0, extra: '' };
+    return { choice: -1, zone: null, planes: [], raster: 50, align: 'midden', offset: 0, extra: '', voet: false };
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -432,6 +434,7 @@
   }
   function onChoice(a, v) {
     const idx = Number(v), ax = axes[a];
+    if (v === 'voet') { ax.voet = true; changed(); return; }
     if (idx < 0) { ax.choice = -1; ax.zone = null; changed(); return; }
     const sg = suggestions[a][idx];
     if (sg.kind === 'zone') {
@@ -583,10 +586,11 @@
     const extra = ax.extra.split(/[;, ]+/).map(Number).filter((v) => ax.extra.trim() && Number.isFinite(v));
     return G.axisPlan({ zone: null, raster: ax.raster, align: ax.align, offset: ax.offset, planes: ax.planes.map((p) => ({ pos: p.pos, count: noRep ? 0 : p.count })), extra });
   }
-  // naden door het standvlak van de voet (X en Y) bijvoegen waar er nog geen ligt
+  // naden door het standvlak van de voet: enkel op de assen waar Steven ze koos (1 jan 2027), en waar er nog geen ligt
+  let voetKan = $state([[], []]); // per as (X, Y): plaatsen waar nog geen naad door de voet loopt
   function metVoetNaden(shape, seams) {
-    if (!voet.on || voetFout || voet.naden === false) return seams;
-    voetNaden(shape, $state.snapshot(voet), seams).forEach((n, a) => { if (n.length) seams[a] = [...seams[a], ...n].sort((p, q) => p - q); });
+    if (!voet.on || voetFout || !axes.some((ax) => ax.voet)) return seams;
+    voetNaden(shape, $state.snapshot(voet), seams).forEach((n, a) => { if (axes[a].voet && n.length) seams[a] = [...seams[a], ...n].sort((p, q) => p - q); });
     return seams;
   }
   function cutsAndSeams() {
@@ -618,6 +622,7 @@
       variant = body = G.makeVariant(base, cuts); voetFout = '';
       // de voet komt na het herhalen: één ring rond de hele variant
       if (voet.on) try { variant = addVoet(variant, $state.snapshot(voet)); } catch (e) { voetFout = e?.message || 'lukt niet met deze maten'; }
+      voetKan = voet.on && !voetFout ? voetNaden(body, $state.snapshot(voet), seams) : [[], []];
       metVoetNaden(body, seams);
       gapWarn = {};
       for (const c of cuts) if (c.kind === 'dup') { const d = G.sectionDiff(base, c.axis, c.a, c.b); if (d > 0.01) gapWarn[`${c.axis}:${c.a}`] = Math.round(d * 100); }
@@ -1026,7 +1031,7 @@
         <div class="cardhead">
           <h3>Voet</h3>
           <div class="toggle small">
-            <button class:on={!voet.on} onclick={() => { voet.on = false; changed(); }}>Geen</button>
+            <button class:on={!voet.on} onclick={() => { voet.on = false; axes.forEach((ax) => (ax.voet = false)); changed(); }}>Geen</button>
             <button class:on={voet.on} onclick={() => { voet.on = true; changed(); }}>Ring</button>
           </div>
         </div>
@@ -1036,11 +1041,6 @@
             <label title="Breedte van het vlak waarop de vorm staat">Breedte onderaan (mm)<input type="number" min="0.5" step="0.5" bind:value={voet.b} onchange={changed} /></label>
             <label title="Van de rand van het vlakke ondervlak tot de voet">Afstand tot rand (mm)<input type="number" min="0" step="0.5" bind:value={voet.rand} onchange={changed} /></label>
             <label>Hoek flank (°)<input type="number" min="0" max="60" step="5" bind:value={voet.hoek} onchange={changed} /></label>
-            <div class="voetnaden"><span title="X- en Y-naden door het standvlak van de voet. Zonder: gesloten ringen, enkel voor een printmal">Naden door voet</span>
-              <div class="toggle small">
-                <button class:on={voet.naden !== false} onclick={() => { voet.naden = true; changed(); }}>Aan</button>
-                <button class:on={voet.naden === false} onclick={() => { voet.naden = false; changed(); }}>Uit</button>
-              </div></div>
           </div>
           {#if voetFout}<p class="warn">Voet: {voetFout}.</p>{/if}
         {/if}
@@ -1065,6 +1065,7 @@
               <select value={ax.choice} onchange={(e) => onChoice(a, e.currentTarget.value)}>
                 <option value={-1}>vlak voorstellen…</option>
                 {#each suggestions[a] as s, i}<option value={i}>{s.kind === 'zone' ? `+ vlak ${s.cut} (wand loopt hier recht)` : '+ ' + s.label}</option>{/each}
+                {#if voet.on && !ax.voet && voetKan[a]?.length}<option value="voet">+ naden door de voet ({voetKan[a].join(' en ')})</option>{/if}
               </select>
               <button class="ptbtn" title="Snijvlak toevoegen door een punt van de vorm" disabled={picking} onclick={() => startPick({ type: '1pt', axis: a })}>+ punt</button>
             </div>
@@ -1096,6 +1097,9 @@
                 {#if pl.count && gapWarn[`${a}:${pl.pos}`]}<p class="warn">De doorsnede in vlak {pl.pos} en {ax.planes[k + 1].pos} verschilt {gapWarn[`${a}:${pl.pos}`]}%: de gedupliceerde ruimte sluit niet naadloos aan (trede).</p>{/if}
               {/if}
             {/each}
+            {#if voet.on && ax.voet}
+              <div class="voetnaad"><span>naden door de voet{voetKan[a]?.length ? `: ${voetKan[a].join(' en ')}` : ''}</span><button class="ghost x" title="Naden door de voet verwijderen" onclick={() => { ax.voet = false; changed(); }}>✕</button></div>
+            {/if}
             {#if ax.planes.length}
               <div class="grid2">
                 {#if ax.planes.length < 2}<label>Raster (mm)<input type="number" min="5" step="5" bind:value={ax.raster} onchange={changed} /></label>{/if}

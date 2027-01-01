@@ -55,6 +55,13 @@ await klik('Begin opnieuw'); await leeg(); await open(); assert.equal(await vlak
 await klik('Kubus'); await klik('Begin opnieuw'); await open(); assert.equal(await vlakken(), 0);
 // knop 'opnieuw' bij de snijvlakken: ook leeg
 await zetVlak(); await klik('opnieuw'); assert.equal(await vlakken(), 0);
+// gietrand: standaard 0; de oude 10 mm die nog bewaard staat verdwijnt eenmalig, een eigen keuze daarna blijft
+const rand = async () => { await stap(2); const v = await page.inputValue('label:has-text("Gietrand") input'); await stap(1); return v; };
+assert.equal(await rand(), '0');
+await page.evaluate(() => { const st = JSON.parse(localStorage['malmaker:v1']); delete st.rim0; st.mal.rim = 10; localStorage['malmaker:v1'] = JSON.stringify(st); });
+await page.reload(); await klaar(); assert.equal(await rand(), '0');
+await stap(2); await page.fill('label:has-text("Gietrand") input', '10'); await page.waitForTimeout(300);
+await page.reload(); await klaar(); await page.waitForTimeout(500); assert.equal(await page.inputValue('label:has-text("Gietrand") input'), '10');
 // maldelen zonder enkel snijvlak mag niet vastlopen
 await stap(2); await page.click('.topact button.primary'); await klaar(); console.log('zonder snijvlak:', await page.$$eval('tbody tr', (t) => t.length), 'delen', await page.$$eval('.err', (e) => e.map((q) => q.textContent)));
 }
