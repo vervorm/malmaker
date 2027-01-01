@@ -12,7 +12,7 @@ const json = (x, z) => p.setInputFiles('input[accept=".json"]', { name: 'z.json'
 await p.goto('http://localhost:4173/'); await idle();
 await p.setInputFiles('input[type=file] >> nth=0', process.argv[2]); await p.waitForSelector('.axis'); await idle();
 await json('', process.argv[3]); await p.waitForTimeout(800); await idle();
-await p.click('.steps button >> nth=1'); await p.click('.topact button.primary'); await p.waitForSelector('table'); await idle();
+await p.click('.steps button >> nth=2'); await p.click('.topact button.primary'); await p.waitForSelector('table'); await idle();
 console.log('standaard', await rijen());
 await p.fill('input[type=range]', '40'); await p.dispatchEvent('input[type=range]', 'input');
 await blok('Tanden per naad').scrollIntoViewIfNeeded(); await p.waitForTimeout(500);
@@ -21,6 +21,6 @@ await blok('Eén mogelijke stand').locator('button:text-is("Aan")').click(); awa
 await p.waitForTimeout(500); await p.screenshot({ path: '/tmp/ring-stand.png' });
 await blok('Tanden per naad').locator('button:text-is("2")').click(); await p.click('.topact button.primary'); await idle();
 console.log('twee', await rijen());
-await p.click('.steps button >> nth=0'); await json('0', process.argv[3]); await p.waitForTimeout(800); await idle(); await p.click('.steps button >> nth=1');
+await p.click('.steps button >> nth=0'); await json('0', process.argv[3]); await p.waitForTimeout(800); await idle(); await p.click('.steps button >> nth=2');
 console.log('modulair: keuze zichtbaar =', await blok('Tanden per naad').count());
 await b.close();

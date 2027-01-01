@@ -493,6 +493,11 @@ function pullFor(P, X, Y, lidK) {
   if (P.layer === 0) return { a: 2, s: -1 };
   return null;
 }
+// losrichting van een cel (stap 1, voor er maldelen zijn): i, j, layer = plaats, nx, ny, nz = aantal cellen. null = niet vast
+export function losVanCel({ i, j, layer, nx, ny, nz, floorOne }) {
+  const bodem = floorOne && nz > 1 && layer === 0 && (nx > 1 || ny > 1);
+  return pullFor({ i, j, layer, plan: bodem ? 'bodem' : '' }, new Array(nx + 1), new Array(ny + 1), -1);
+}
 function bestPull(shape) {
   const r = castAnalysis(shape.mesh({ tolerance: 0.2, angularTolerance: 0.3 }));
   return { a: r.best.a, s: r.best.s };

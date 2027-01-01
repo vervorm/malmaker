@@ -22,7 +22,7 @@ const in3d = async (p) => {
   await page.mouse.move(x, y); await page.waitForTimeout(100); await page.mouse.click(x, y); await klaar();
 };
 const mallen = async (naam) => {
-  await page.click('.steps button >> nth=1'); await page.click('.topact button.primary'); await page.waitForSelector('tbody tr', { timeout: 240000 }); await klaar();
+  await page.click('.steps button >> nth=2'); await page.click('.topact button.primary'); await page.waitForSelector('tbody tr', { timeout: 240000 }); await klaar();
   const slecht = (await page.$$eval('tbody tr', (t) => t.map((q) => q.querySelector('.cast')?.title || ''))).filter((t) => !/^gietbaar/.test(t));
   console.log(naam, await page.$$eval('tbody tr', (t) => t.length), 'unieke delen;', slecht.length ? slecht : 'alles gietbaar');
   await page.screenshot({ path: `${uit}/vlakken-${naam}-mal.png` });

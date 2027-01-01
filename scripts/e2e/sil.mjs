@@ -10,9 +10,9 @@ await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeo
 await page.setInputFiles('input[type=file] >> nth=0', '/tmp/cube-foot.step');
 await page.waitForSelector('.axis', { timeout: 60000 });
 await page.setInputFiles('input[accept=".json"]', '/tmp/cf.json'); await page.waitForTimeout(1500);
-await page.click('.steps button >> nth=1'); await page.click('.topact button.primary');
+await page.click('.steps button >> nth=2'); await page.click('.topact button.primary');
 await page.waitForSelector('table', { timeout: 240000 });
-await page.click('.steps button >> nth=2'); await page.waitForTimeout(500);
+await page.click('.steps button >> nth=3'); await page.waitForTimeout(500);
 await page.click('.topact button.primary');
 await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 600000 });
 await page.waitForTimeout(800); await page.screenshot({ path: '/tmp/sil.png' });

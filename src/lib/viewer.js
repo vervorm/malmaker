@@ -174,6 +174,13 @@ export class Viewer {
     if (edges) this.vormGroup.add(new THREE.LineSegments(edgesToGeometry(edges), new THREE.LineBasicMaterial({ color: 0x5b5446 })));
     if (this.sec) this._applySection();
   }
+  // patronen op de vorm: [{mesh, color}]
+  setPatronen(list) {
+    if (!this.patGroup) { this.patGroup = new THREE.Group(); this.scene.add(this.patGroup); }
+    this._clear(this.patGroup);
+    for (const { mesh, color } of list) this.patGroup.add(new THREE.Mesh(meshToGeometry(mesh), new THREE.MeshStandardMaterial({ color, roughness: 0.7, side: THREE.DoubleSide })));
+    if (this.sec) this._applySection();
+  }
   setVormOpacity(o) {
     this.vormGroup.children.forEach((c) => { if (c.isMesh) { c.material.opacity = o; c.material.transparent = o < 1; c.material.depthWrite = o >= 1; } });
   }
@@ -210,7 +217,7 @@ export class Viewer {
     const groups = [this.pieceGroup, this.vormGroup, this.motherGroup].filter(Boolean);
     for (const c of this._caps || []) { c.parent?.remove(c); if (c.isLineSegments || c.userData.ownGeo) c.geometry.dispose(); }
     this._caps = [];
-    const setClip = (planes) => groups.forEach((g) => g.traverse((o) => { if (o.material && !o.isSprite) { o.material.clippingPlanes = planes; o.material.needsUpdate = true; } }));
+    const setClip = (planes) => [...groups, this.patGroup].filter(Boolean).forEach((g) => g.traverse((o) => { if (o.material && !o.isSprite) { o.material.clippingPlanes = planes; o.material.needsUpdate = true; } }));
     if (!this.sec) { setClip(null); this.renderer.localClippingEnabled = false; this.secPlane = null; return; }
     const box = new THREE.Box3();
     for (const g of groups) if (g.visible && g.children.length) box.expandByObject(g);
@@ -577,6 +584,11 @@ export class Viewer {
       if (s) { this.onPick(s.p, s.kind); return; }
       const p = this._surfaceHit(e);
       if (p) this.onPick(p, 'oppervlak');
+      return;
+    }
+    if (this.onVlak) {
+      const h = this.raycaster.intersectObjects(this.vormGroup.children.filter((c) => c.userData.vorm), false)[0];
+      if (h) this.onVlak(h.point.toArray(), h.face.normal.toArray());
       return;
     }
     if (this.randen) { const keys = this._randHit(e); if (keys.length) this.onRanden(keys); return; }

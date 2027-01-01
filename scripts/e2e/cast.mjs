@@ -15,7 +15,7 @@ const c = JSON.parse(counts || '[0,0,0]');
 const axes = await page.$$('.axis');
 for (let a = 0; a < 3; a++) for (let k = 0; k < c[a]; k++) { const b = await axes[a].$$('.stepper button'); if (b[1]) await b[1].click(); }
 await page.waitForTimeout(1200);
-await page.click('.steps button >> nth=1'); await page.waitForTimeout(500);
+await page.click('.steps button >> nth=2'); await page.waitForTimeout(500);
 if (closed === 'closed') await page.click('text=gesloten + gietgat');
 if (process.env.MID) { await page.waitForTimeout(300); await page.click('text=Midden mal'); }
 await page.click('button.primary');

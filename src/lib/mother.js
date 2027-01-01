@@ -4,6 +4,7 @@
 // recht omhoog uit de siliconen. Alles wat boven gipsmateriaal zit en onder het gipsvlak,
 // is siliconen die moet buigen: een ondersnijding.
 // We meten dat per richting met een raster van kolommen over de projectie van het deel.
+import { wandUitsparing } from './gebogen.js';
 import { makeBox, makeCylinder, measureArea, measureVolume, measureDistanceBetween, drawRectangle, draw } from 'replicad';
 
 export const DIRS = [
@@ -195,7 +196,16 @@ export function motherMold(shape, dir, opts = {}) {
   // patroonvlak: grootste rechthoekige vlak aan de holtekant (ligt op de vorm, kijkt naar boven).
   // De master krijgt daar een verhoging (rand 'margin' vrij, dikte 'thick'): de uitsparing voor de patroonplaat.
   let pattern = null;
-  if (opts.pattern?.desc) {
+  const place = (v) => { const q = rotDir(v, dir); return [q[0] - (mn[0] + mx[0]) / 2, q[1] - (mn[1] + mx[1]) / 2, q[2] + base - mn[2]]; }; // ruimte van het deel -> op de bodem
+  if (opts.pattern?.desc?.wand) {
+    // gebogen wand: zelfde uitsparing, maar evenwijdig met de bocht; enkel onder en boven een achtersnede
+    const P = opts.pattern, { wand, up, pull } = P.desc, o = { margin: P.margin ?? 3, thick: P.thick ?? 3, clearance: P.clearance ?? 0.2, undercut: Math.max(0, P.undercut ?? 0.5), up, pull };
+    const v0 = measureVolume(m1), uit = orientDown(wandUitsparing(wand, o), dir).translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]), vu = Math.abs(measureVolume(uit));
+    m1 = m1.fuse(uit);
+    const erbij = measureVolume(m1) - v0;   // een mislukte vereniging niet stil laten passeren
+    if (!(erbij > 0.5 * vu && erbij < 1.01 * vu) || m1.solids.length !== 1) throw new Error('de uitsparing voor de patroonplaat lukt niet op deze wand');
+    pattern = { wand, maat: o, place, W: wand.W - 2 * (o.margin + o.clearance), D: wand.H - 2 * (o.margin + o.clearance), thick: o.thick, undercut: o.undercut, on: P.on !== false, patId: P.patId };
+  } else if (opts.pattern?.desc) {
     const P = opts.pattern, mg = P.margin ?? 3, th = P.thick ?? 3, pc = P.clearance ?? 0.2, uc = Math.max(0, P.undercut ?? 0.5);
     const ds = P.desc;
     let best = null;
@@ -427,7 +437,9 @@ export function printMold(shape, plain, pull, opts = {}) {
     const l = Math.hypot(...n);
     walls.push({ name, n: n.map((v) => v / l), shape: w, plat: kern.some((c) => overhang(c.solid)) });
   }
-  return { kind: 'print', dir, gips, bottom, walls, four, size: [ox1 - ox0 + 2 * fl, oy1 - oy0 + 2 * fl, top], base: bt };
+  // ruimte van het deel -> printmal; zijkern: de holtevorm zit daar (deels) aan een wand in plaats van aan de bodem
+  const place = (v) => turn(v).map((q, k) => q + t[k]);
+  return { kind: 'print', place, zijkern: side.length > 0, dir, gips, bottom, walls, four, size: [ox1 - ox0 + 2 * fl, oy1 - oy0 + 2 * fl, top], base: bt };
 }
 
 // heeft een kernstuk aan een staande wand vlakken die steiler dan 45° overhangen? (het eindvlak tegen de wand telt niet)

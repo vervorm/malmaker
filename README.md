@@ -133,7 +133,7 @@ De rechte zones (zone kiezen, zoneband in 3D, uitlijning/naadverschuiving) zijn 
 
 ## Moedermal: bodem + 2 kaderhelften
 Per uniek gipsdeel 3 printdelen: `bodem-met-master` en 2× dezelfde `kaderhelft` (naad in het midden, helft B = helft A 180° gedraaid).
-Stap 3 toont de lijst met maldelen; per deel "per mal" = aantal masters in één siliconen mal (raster, siliconen dikte ertussen). Parameters (stap 3):, Siliconen dikte (10), Bodem (2), Wand kader (2), Flens (25), Ribben (1), Rib hoogte (1), Speling rib (0.2).
+Tab 4 toont de lijst met maldelen; per deel "per mal" = aantal masters in één siliconen mal (raster, siliconen dikte ertussen). Parameters (tab 4): Siliconen dikte (10), Bodem (2), Wand kader (2), Flens (25), Ribben (1), Rib hoogte (1), Speling rib (0.2).
 Afdichtribben: driehoek 45°, gelijk verdeeld over de flens (ring op de bodem, ribben/groeven op de naad). Groef = rib + speling loodrecht op de flanken. Rib hoogte wordt begrensd door bodem en wand.
 Binnenmaat kader = master + 2× siliconen; buitenmaat = binnenmaat + 2× (wand + flens); kaderhoogte = master + siliconen.
 
@@ -141,16 +141,17 @@ Binnenmaat kader = master + 2× siliconen; buitenmaat = binnenmaat + 2× (wand +
 Bestaat de ondervloer enkel uit delen met 3M+1F (vloer gesneden door snijvlakken), dan voegt de app `onder-vloer-4M` toe: één vloerstuk met 4 tanden voor de mal zonder herhaling (binnenste naden weg, alleen de buitenste naden per as). Het staat niet in de 3D-mal maar wel in stuklijst, moedermallen en export.
 
 ## Siliconen
-In stap 3 rekent de kolom ml live mee met "per mal" en de moedermal-instellingen (schatting uit de bounding box, gelijk aan de berekende waarde voor rechthoekige delen); onderaan het totaal.
+In tab 4 rekent de kolom ml live mee met "per mal" en de moedermal-instellingen (schatting uit de bounding box, gelijk aan de berekende waarde voor rechthoekige delen); onderaan het totaal.
 
 ## Online (GitHub Pages)
 https://vervorm.github.io/malmaker/ wordt bij elke push naar main automatisch gebouwd (.github/workflows/pages.yml).
 Eenmalig nodig: Settings → Pages → Source: "GitHub Actions".
 
-## Patroonplaten (wandvariaties)
-Stap 3, kaart Patroonplaten:
-- "+ patroon": laad een of meer hoogtekaarten (PNG/JPG, wit = hoog op de klei). Per patroon: naam, diepte, "passend" (beeld precies over de plaat) of herhalen met een breedte (mm).
-- "Wand aanduiden": klik in de 3D-mal op een wand aan de holtekant (plat, rechthoekig, raakt de vorm). Meteen verschijnt B × H (mm) = het zichtbare patroonvlak op de klei; stem je PNG daarop af. Kies per wand het patroon. Eén wand per uniek maldeel.
+## Patronen (wandvariaties)
+Tab 2, Patronen (mag je overslaan):
+- "+ patroon": laad een of meer hoogtekaarten (PNG/JPG, wit = hoog op de klei). Per patroon: naam, diepte, "passend" (beeld precies over het vlak) of herhalen met een breedte (mm).
+- Klik een vlak aan op de vorm. Het vlak loopt tot aan de snijvlakken; het patroon staat er meteen op. B × H (mm) = het zichtbare patroonvlak op de klei; stem je PNG daarop af. Nog een vlak = nog eens klikken, per vlak een eigen patroon of blanco.
+- Verplaats je een snijvlak, dan volgt het patroonvlak. Moedermallen zoekt bij elk vlak het juiste maldeel; per uniek maldeel kan er één wand een patroon krijgen.
 - Het beeld staat op de klei zoals je het tekent: boven = boven (vloer: boven = +Y), van buiten bekeken.
 - De master krijgt op die wand een verhoging met achtersnede, de siliconen mal dus een uitsparing. Per aangeduide wand exporteert de app een plaat voor elk toegevoegd patroon (`<deel>-patroonplaat-<patroon>-x<n>.stl`) plus een vlakke `<deel>-patroonplaat-blanco-x<n>.stl` voor gladde wanden. Patroon "blanco" in de tabel = uitsparing met vlakke plaat.
 - Instellingen: Plaatdikte, Rand, Speling plaat (rondom kleiner dan de uitsparing), Achtersnede.
@@ -160,7 +161,7 @@ Het laatste vormbestand wordt in de browser bewaard (IndexedDB). Bij herladen le
 
 ## Siliconenhoogte en maten (v1.5.0)
 - De verhoging voor de patroonplaat telt mee in de hoogte: kader en siliconen gaan zo hoog dat er overal 'Siliconen dikte' boven het hoogste punt van de master zit (ook in de ml-schatting).
-- Stap 3 toont maatlijnen (toggle "maten"): gipsdeel B/D/H, kader buiten/binnen/hoogte, siliconenblok B/D/H + siliconen dikte, patroonplaat B/D/dikte.
+- Tab 4 toont maatlijnen (toggle "maten"): gipsdeel B/D/H, kader buiten/binnen/hoogte, siliconenblok B/D/H + siliconen dikte, patroonplaat B/D/dikte.
 
 ## In de Claude app
 De gewone build (`npm run build`, map `dist/`) staat ook als artifact in de Claude app. Downloads lopen daar via de downloads-capability van het artifact (bevestiging per bestand); buiten Claude gewoon via de browser.
@@ -207,7 +208,7 @@ Stap 1: kaart **Variaties**. Raster X × Y (+0..+3) met de buitenmaat van de vor
 herhalingen: alle herhaalbare elementen van die as (elk vlak bij 1 vlak, elke ruimte bij 2+ vlakken) krijgen hetzelfde aantal.
 
 ## v2.3.0
-Stap 3: keuze **Siliconen / Printmal**. Printmal = gips rechtstreeks in een geprinte mal, opgebouwd zoals het siliconenkader:
+Tab 4: keuze **Siliconen / Printmal**. Printmal = gips rechtstreeks in een geprinte mal, opgebouwd zoals het siliconenkader:
 - **bodem**: vlakke plaat met de kern/holtevorm, driehoekrib rondom;
 - **kader** met onderflens en staande naadflenzen (klemranden, rib/groef). Zonder tanden opzij: 2 gelijke L-helften met de
   naad over de diagonaal. Met tanden opzij: 4 wanden, elk los loodrecht op zijn zijde;
@@ -219,7 +220,7 @@ Controle: `node scripts/nt/printmal-check.mjs` (botsing bij lossen, overlap en l
 (v2.2.0 was een eerste versie zonder klemranden, niet printbaar.)
 
 ## v2.3.1
-Stap 3, printmal: de mal staat standaard gesloten in beeld; schuif **uiteen** toont hoe de delen lossen (wanden opzij).
+Tab 4, printmal: de mal staat standaard gesloten in beeld; schuif **uiteen** toont hoe de delen lossen (wanden opzij).
 Controle dat de delen aansluiten: `node scripts/nt/printmal-dicht.mjs` (precies 2 holtes: gietholte en kern-/buitenlucht, geen doorgang).
 
 ## v2.4.0
@@ -279,3 +280,16 @@ want dat vlak wordt afgestreken en is anders een aansluitvlak.
 Voorstellenlijst, 3 punten, Vlak aanklikken, Raster en Extra naden zijn weg uit stap 1. Zie *Vlakken* bovenaan. Oude
 instellingenbestanden blijven werken: het raster wordt de extrusie-afstand, extra naden door de vorm worden gewone vlakken.
 Controle: `scripts/e2e/vlakken.mjs`.
+
+## v2.12.0: patronen op gebogen wanden
+- Patronen kunnen ook op gebogen wanden (cilinder, kegel, vaas, profiel). Vlakken die vloeiend boven of naast elkaar aansluiten, horen samen bij de wand; een afronding onder 15 mm niet. B is de lengte langs de bocht (op het breedste punt), H langs het profiel.
+- Siliconen: losse gebogen plaat in een uitsparing, met achtersnede aan onder- en bovenrand. De plaat staat in de export rechtop.
+- Printmal: patroon (ook op vlakke wanden) op de kern van de bodem, zonder rand. Per patroon een eigen bodem `printmal/<deel>-bodem-<patroon>.stl`, naast de gladde `<deel>-bodem-blanco.stl`; in beeld staan de bodems die niet in de mal zitten eronder. Bodem en reliëf zijn twee overlappende lichamen in één STL; de slicer voegt ze samen.
+- Het reliëf staat haaks op de wand. "uitlopend" per patroon: volle diepte tot 45° van het midden, daarna afnemend tot nul op 80° (vlak bij de naad); flanken die zouden haken worden schuiner. Uit = overal even diep, dat haakt aan de naad. Printmal: altijd uitlopend.
+- Herhalen op een gebogen wand (en in de printmal): de breedte wordt afgerond op een heel aantal per maldeel, zodat het patroon op de naad aansluit.
+- Geen patroon: gesloten ring (eerst over X of Y snijden), bocht krapper dan de plaatdikte, of printmal waarvan de holtevorm aan een zijwand zit.
+- Code: `src/lib/gebogen.js`. Controle: `node scripts/test-gebogen.mjs` en `scripts/e2e/gebogen.mjs`.
+
+## v2.13.0: tab Patronen
+- Vier tabs: Vlakken, Patronen, Maldelen, Moedermallen. De kaart Patronen en "Wand aanduiden" zijn weg uit Moedermallen; Plaatdikte, Rand, Speling plaat en Achtersnede staan nu in de tab Patronen.
+- Code: `vormVlak` en `vormRelief` in `src/lib/gebogen.js`. Controle: `scripts/e2e/patronen.mjs`.

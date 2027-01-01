@@ -9,7 +9,7 @@ await page.goto('http://localhost:4173/');
 await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 120000 });
 await page.setInputFiles('input[type=file] >> nth=0', process.argv[2]);
 await page.waitForSelector('.axis', { timeout: 60000 }); await page.waitForTimeout(800);
-await page.click('.steps button >> nth=1'); await page.click('.topact button.primary'); await page.waitForSelector('table', { timeout: 240000 });
+await page.click('.steps button >> nth=2'); await page.click('.topact button.primary'); await page.waitForSelector('table', { timeout: 240000 });
 await page.waitForFunction(() => !document.querySelector('.busy'), null, { timeout: 240000 });
 const before = await page.$eval('section .muted', e => e.textContent);
 console.log('voor:', before);

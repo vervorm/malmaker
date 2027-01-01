@@ -13,12 +13,12 @@ await p.setInputFiles('input[type=file] >> nth=0', process.argv[2]); await p.wai
 await p.click('.voet button:has-text("Ring")'); await p.waitForTimeout(1000); await idle();
 await p.setInputFiles('input[accept=".json"]', { name: 'z.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ malmaker: 1, assen: [as('0'), as(''), as('0')] })) });
 await p.waitForTimeout(1000); await idle();
-await p.click('.steps button >> nth=1');
+await p.click('.steps button >> nth=2');
 await p.locator('.cardhead', { has: p.locator('h4:text-is("Bodem uit één deel")') }).locator('button:text-is("Aan")').click();
 await p.click('.topact button.primary'); await p.waitForSelector('table'); await idle();
 console.log(await rijen('tbody tr'), await rijen('.alarm'));
 await p.fill('input[type=range]', '40'); await p.dispatchEvent('input[type=range]', 'input'); await p.waitForTimeout(600);
 await p.screenshot({ path: '/tmp/bodem.png' });
-await p.click('.steps button >> nth=2'); await p.click('.toggle button:has-text("Printmal")'); await p.click('.topact button.primary'); await idle();
+await p.click('.steps button >> nth=3'); await p.click('.toggle button:has-text("Printmal")'); await p.click('.topact button.primary'); await idle();
 console.log('printmal', await rijen('.mlist tbody tr'), await rijen('.alarm, .err, .error'));
 await b.close();
