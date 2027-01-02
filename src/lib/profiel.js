@@ -113,8 +113,20 @@ function hellingen(p) {
   }
   return m;
 }
+// Een punt is { t, s } (de lijn loopt vanzelf vloeiend) of { t, s, in: [s, t], uit: [s, t], hoek } met eigen handvatten:
+// in = naar het vorige punt, uit = naar het volgende. Ofwel alle punten hebben handvatten, ofwel geen enkel.
+export const metHandvatten = (punten) => punten.every((p) => p.in && p.uit);
+export function vastleggen(punten) {
+  if (metHandvatten(punten)) return punten;
+  const m = hellingen(punten), n = punten.length;
+  return punten.map((p, i) => {
+    const w = [i ? (p.t - punten[i - 1].t) / 3 : 0, i < n - 1 ? (punten[i + 1].t - p.t) / 3 : 0];
+    return { t: p.t, s: p.s, in: [p.s - m[i] * w[0], p.t - w[0]], uit: [p.s + m[i] * w[1], p.t + w[1]] };
+  });
+}
 // stukken in [halve breedte 0..1, hoogte 0..1]
 export function vrijeLijn(punten) {
+  if (metHandvatten(punten)) return punten.slice(1).map((q, i) => { const p = punten[i], s = [p.s, p.t, ...p.uit, ...q.in, q.s, q.t]; return recht(s) ? [p.s, p.t, q.s, q.t] : s; });
   const m = hellingen(punten);
   return punten.slice(1).map((q, i) => {
     const p = punten[i], w = (q.t - p.t) / 3;
@@ -127,11 +139,97 @@ export const breedteOp = (punten, t) => {
   const m = hellingen(punten), p = punten[i], q = punten[i + 1], w = q.t - p.t, x = (t - p.t) / w;
   return puntOp([0, p.s, 0, p.s + (m[i] * w) / 3, 0, q.s - (m[i + 1] * w) / 3, 0, q.s], x)[1];
 };
-// breedste punt is altijd 1, zodat Ø de echte buitenmaat blijft
-export function zetPunten(basis, punten) {
-  const f = Math.max(...punten.map((p) => p.s));
-  return { ...basis, punten: punten.map((p) => ({ t: rond(p.t), s: rond(p.s / f, 1e5) })), maten: { ...basis.maten, b: klem(rond(basis.maten.b * f, 10)) } };
+// echte grenzen van de lijn: een bocht kan voorbij de punten komen
+function grenzen(segs) {
+  const g = [[Infinity, -Infinity], [Infinity, -Infinity]];
+  for (const s of segs) {
+    const T = [0, 1];
+    if (s.length === 8) for (const o of [0, 1]) {
+      const [p, q, u, v] = [s[o], s[o + 2], s[o + 4], s[o + 6]], a = v - 3 * u + 3 * q - p, b = 2 * (u - 2 * q + p), c = q - p, D = b * b - 4 * a * c;
+      if (Math.abs(a) < 1e-9) { if (Math.abs(b) > 1e-9) T.push(-c / b); } else if (D >= 0) T.push((-b + Math.sqrt(D)) / (2 * a), (-b - Math.sqrt(D)) / (2 * a));
+    }
+    for (const x of T) if (x >= 0 && x <= 1) puntOp(s, x).forEach((v, o) => { g[o][0] = Math.min(g[o][0], v); g[o][1] = Math.max(g[o][1], v); });
+  }
+  return g;
 }
+// breedste plaats van de lijn is altijd 1 en ze loopt van hoogte 0 tot 1, zodat Ø en hoogte de echte buitenmaten blijven
+export function zetPunten(basis, punten, rand = basis.rand) {
+  const [[, f], [t0, t1]] = grenzen(vrijeLijn(punten)), g = t1 - t0;
+  const S = (s) => rond(s / f, 1e5), T = (t) => rond((t - t0) / g, 1e5);
+  const P = punten.map((p) => ({ t: T(p.t), s: S(p.s), ...(p.in ? { in: [S(p.in[0]), T(p.in[1])], uit: [S(p.uit[0]), T(p.uit[1])] } : {}), ...(p.hoek ? { hoek: true } : {}) }));
+  const over = Object.fromEntries(Object.entries(rand).filter(([k]) => k[0] !== 'p' || P[k.slice(1)]?.hoek));
+  return { ...basis, punten: P, rand: over, maten: { ...basis.maten, b: klem(rond(basis.maten.b * f, 10)), h: klem(rond(basis.maten.h * g, 10)) } };
+}
+
+// ---------- punten bewerken; alles geeft nieuwe punten terug en laat de oude staan ----------
+const MIN_GAT = 0.02, S_MIN = 0.05, S_MAX = 3;
+const perkS = (s) => Math.min(S_MAX, Math.max(S_MIN, s));
+const pos0 = (s) => Math.max(0, s); // een handvat voorbij de draaias zou de lijn erover kunnen trekken
+export function verplaatsPunt(punten, i, { s, t }) {
+  const p = punten[i], n = { ...p, s: perkS(s) };
+  if (p.in) {
+    const ds = n.s - p.s, dt = t - p.t;
+    Object.assign(n, { t, in: [pos0(p.in[0] + ds), p.in[1] + dt], uit: [pos0(p.uit[0] + ds), p.uit[1] + dt] });
+  } else if (i && i < punten.length - 1) n.t = Math.min(punten[i + 1].t - MIN_GAT, Math.max(punten[i - 1].t + MIN_GAT, t));
+  return punten.map((q, j) => (j === i ? n : q));
+}
+// kant: 'in' of 'uit'. Bij een vloeiend punt draait het andere handvat mee en houdt het zijn lengte in mm.
+export function zetHandvat(punten, i, kant, [s, t], maten) {
+  const P = vastleggen(punten), p = P[i], n = { ...p, [kant]: [pos0(s), t] };
+  if (!p.hoek && i && i < P.length - 1) {
+    const ander = kant === 'in' ? 'uit' : 'in', fx = maten.b / 2, fy = maten.h;
+    const d = [(n[kant][0] - p.s) * fx, (n[kant][1] - p.t) * fy], l = Math.hypot(...d);
+    const o = Math.hypot((p[ander][0] - p.s) * fx, (p[ander][1] - p.t) * fy);
+    if (l > 1e-6) {
+      const ux = -d[0] / l / fx, k = ux < 0 ? Math.min(o, -p.s / ux) : o; // inkorten aan de as: richting blijft gelijk
+      n[ander] = [pos0(p.s + ux * k), p.t - (d[1] / l / fy) * k];
+    }
+  }
+  return P.map((q, j) => (j === i ? n : q));
+}
+export function zetHoek(punten, i, hoek, maten) {
+  const P = vastleggen(punten).map((p) => ({ ...p })), p = P[i];
+  if (hoek) { p.hoek = true; return P; }
+  delete p.hoek;
+  const fx = maten.b / 2, fy = maten.h, v = (q) => [(q[0] - p.s) * fx, (q[1] - p.t) * fy];
+  const a = v(p.in), b = v(p.uit), A = v([P[i - 1].s, P[i - 1].t]), B = v([P[i + 1].s, P[i + 1].t]);
+  // handvatten op een hoop krijgen opnieuw een derde van de afstand tot de buur
+  const la = Math.hypot(...a) > 0.1 ? Math.hypot(...a) : Math.hypot(...A) / 3, lb = Math.hypot(...b) > 0.1 ? Math.hypot(...b) : Math.hypot(...B) / 3;
+  const een = (q, r) => { const u = Math.hypot(...q) > 0.1 ? q : r, l = Math.hypot(...u) || 1; return [u[0] / l, u[1] / l]; };
+  const ea = een(a, A), eb = een(b, B);
+  let r = [eb[0] - ea[0], eb[1] - ea[1]], l = Math.hypot(...r);
+  if (l < 1e-6) { r = [-ea[1], ea[0]]; l = 1; }
+  p.uit = [pos0(p.s + ((r[0] / l) * lb) / fx), p.t + ((r[1] / l) * lb) / fy];
+  return zetHandvat(P.map((q, j) => (j === i ? { ...q, in: [pos0(p.s - ((r[0] / l) * la) / fx), p.t - ((r[1] / l) * la) / fy] } : q)), i, 'uit', p.uit, maten);
+}
+const schuif = (rand, van, d) => Object.fromEntries(Object.entries(rand).flatMap(([k, r]) => {
+  if (k[0] !== 'p') return [[k, r]];
+  const j = Number(k.slice(1));
+  return d < 0 && j === van ? [] : [[`p${j >= van ? j + d : j}`, r]];
+}));
+// punt op de lijn, het dichtst bij de aangeklikte plaats; null als daar al een punt ligt
+export function voegPuntToe(b, { s, t }) {
+  const P = b.punten, fx = b.maten.b / 2, fy = b.maten.h;
+  let i, nieuw;
+  if (!metHandvatten(P)) {
+    if (t <= 0 || t >= 1 || P.some((p) => Math.abs(p.t - t) < MIN_GAT)) return null;
+    i = P.findIndex((p) => p.t > t); nieuw = P.toSpliced(i, 0, { t, s: breedteOp(P, t) });
+  } else {
+    let best = { d: Infinity };
+    vrijeLijn(P).forEach((_, j) => {
+      const c = [P[j].s, P[j].t, ...P[j].uit, ...P[j + 1].in, P[j + 1].s, P[j + 1].t];
+      for (let k = 1; k < 200; k++) { const q = puntOp(c, k / 200), d = Math.hypot((q[0] - s) * fx, (q[1] - t) * fy); if (d < best.d) best = { d, j, c, x: k / 200, q }; }
+    });
+    const { j, c, x, q } = best;
+    if ([P[j], P[j + 1]].some((p) => Math.hypot((p.s - q[0]) * fx, (p.t - q[1]) * fy) < 0.5)) return null;
+    const [l, r] = splits(c, x);
+    i = j + 1;
+    nieuw = P.map((p, k) => (k === j ? { ...p, uit: l.slice(2, 4) } : k === i ? { ...p, in: r.slice(4, 6) } : p)).toSpliced(i, 0, { s: q[0], t: q[1], in: l.slice(4, 6), uit: r.slice(2, 4) });
+  }
+  return { i, basis: zetPunten({ ...b, rand: {} }, nieuw, schuif(b.rand, i, 1)) };
+}
+export const wisPunt = (b, i) => zetPunten({ ...b, rand: {} }, b.punten.toSpliced(i, 1), schuif(b.rand, i, -1));
+export function past(b) { try { omtrekVan(b); return true; } catch { return false; } }
 
 // ---------- basis { id: 'profiel', bron, wijze, as, vast, keus, naam, omtrekken, punten, maten, rand } ----------
 const klem = (v) => Math.min(MAX, Math.max(MIN, v));
@@ -192,8 +290,14 @@ export function zetProfielMaat(b, k, v) {
 }
 export function leesProfiel(b) {
   const uit = nieuwVrij(), getal = (v) => typeof v === 'number' && Number.isFinite(v);
-  const P = (Array.isArray(b.punten) ? b.punten : []).filter((p) => getal(p?.t) && getal(p?.s) && p.s > 0 && p.t >= 0 && p.t <= 1).sort((p, q) => p.t - q.t);
+  const paar = (v) => Array.isArray(v) && v.length === 2 && v.every(getal) && v[0] >= 0;
+  const H = Array.isArray(b.punten) ? b.punten : [];
+  const P = H.filter((p) => getal(p?.t) && getal(p?.s) && p.s > 0 && p.t >= 0 && p.t <= 1).sort((p, q) => p.t - q.t);
   if (P.length > 1 && P[0].t === 0 && P[P.length - 1].t === 1 && P.every((p, i) => !i || p.t > P[i - 1].t)) uit.punten = P.map(({ t, s }) => ({ t, s }));
+  if (H.length > 1 && H.every((p) => getal(p?.t) && getal(p?.s) && p.s > 0 && paar(p.in) && paar(p.uit))) { // eigen handvatten: volgorde van de punten telt, niet de hoogte
+    const eigen = H.map((p) => ({ t: p.t, s: p.s, in: [...p.in], uit: [...p.uit], ...(p.hoek ? { hoek: true } : {}) }));
+    if (past({ ...uit, punten: eigen })) uit.punten = eigen;
+  }
   uit.omtrekken = (Array.isArray(b.omtrekken) ? b.omtrekken : []).filter((o) => Array.isArray(o?.s) && o.s.length && o.s.every((s) => Array.isArray(s) && (s.length === 4 || s.length === 8) && s.every(getal))).map((o) => ({ dicht: !!o.dicht, s: o.s }));
   uit.naam = typeof b.naam === 'string' ? b.naam : '';
   if (b.bron === 'svg' && !uit.omtrekken.length) return null;
@@ -301,7 +405,12 @@ function delen(segs) {
   for (let i = 0; i < n; i++) { if (hoek.includes(i)) nu = i; ketting[i] = nu; }
   return { hoek, ketting };
 }
-const draaiKey = (b, segs, i) => (b.bron === 'svg' ? `r${i}` : segs[i][1] < 1e-3 ? 'onder' : 'boven');
+// vrij silhouet: onder en boven zijn het eerste en laatste punt, een hoek ertussen is p + nummer van het punt
+function draaiKey(b, segs, i) {
+  if (b.bron === 'svg') return `r${i}`;
+  const d = b.punten.map((p) => afst(van(segs[i]), [(p.s * b.maten.b) / 2, p.t * b.maten.h])), j = d.indexOf(Math.min(...d));
+  return j === 0 ? 'onder' : j === d.length - 1 ? 'boven' : `p${j}`;
+}
 export function profielRanden(b) {
   let segs; try { segs = omtrekVan(b); } catch { return []; }
   const { hoek, ketting } = delen(segs), uit = [], n = segs.length;

@@ -147,6 +147,27 @@ svg.profiel .as { stroke: var(--muted); stroke-dasharray: 3 3; opacity: 0.6; }
 svg.profiel .omtrek { fill: var(--acc); fill-opacity: 0.18; fill-rule: nonzero; stroke: var(--acc); stroke-width: 1.5; stroke-linejoin: round; }
 svg.profiel .greep { fill: #fff; stroke: var(--acc); stroke-width: 2; cursor: grab; }
 svg.profiel .greep:active { fill: var(--acc); cursor: grabbing; }
+svg.profiel .greep.on { fill: var(--acc); }
+svg.profiel .arm { stroke: #b4531a; stroke-width: 1.5; pointer-events: none; }
+svg.profiel .handvat { fill: #b4531a; stroke: #fff; stroke-width: 1.5; cursor: grab; }
+svg.profiel .handvat:active { cursor: grabbing; }
+svg.profiel .raster { stroke: var(--line); stroke-width: 0.5; }
+svg.profiel .raster.grof { stroke-width: 1.5; }
+svg.profiel .maat { fill: var(--muted); font-size: 11px; pointer-events: none; user-select: none; }
+.profielvak { position: relative; }
+.profielvak .groot { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
+.profielvak .groot path { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.puntbar label { width: 84px; }
+dialog.profielvol { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--panel); color: var(--ink); font-size: 13px; }
+dialog.profielvol[open] { display: flex; flex-direction: column; }
+.volbar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; padding: 10px 16px; min-height: 66px; }
+.volbar label { width: 112px; }
+.volbar.onder label { width: 138px; }
+.volbar .ruimte { flex: 1; }
+.volbar .klaar { background: var(--acc); color: #fff; border-color: var(--acc); font-weight: 600; }
+.profielvol .err { margin: 0 16px 10px; }
+.volvlak { flex: 1; min-height: 0; overflow: hidden; border: solid var(--line); border-width: 1px 0; }
+svg.profiel.vol { height: 100%; margin: 0; border: 0; border-radius: 0; }
 .rondbar { display: flex; align-items: center; gap: 12px; margin-top: 10px; height: 32px; }
 .rondbar button.on { background: var(--acc); color: #fff; border-color: var(--acc); }
 .rondbar input, .rondrij input { width: 70px; }

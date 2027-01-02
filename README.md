@@ -75,7 +75,7 @@ doormidden → stadionvorm).
 - `src/lib/basisvormen.js` – instelbare basisvormen met randafrondingen
 - `src/lib/profiel.js` – vorm uit een profiel: omtrek op maat, as, hoeken, roteren/extruderen
 - `src/lib/svg.js` – SVG-bestand naar omtrekken in mm
-- `src/lib/ProfielEditor.svelte` – silhouet met sleeppunten
+- `src/lib/ProfielEditor.svelte` – silhouet met sleeppunten en handvatten, ook op volledig scherm
 - `src/lib/viewer.js` – 3D-weergave (three.js)
 - `src/App.svelte` – interface
 - `voorbeelden/` – testvormen (afgeronde kubus, cilinder)
@@ -302,3 +302,13 @@ Open gipsvlak van het blok: de buitenkant met de minste ondersnijding, de onderk
 buren één tand. Samenvoegingen horen bij de vorm (ook in het instellingenbestand) en gelden voor elke herhaling van die delen.
 Een vlak verschuiven mag; komt er een vlak bij of valt er een weg, dan vervallen enkel de samenvoegingen waarvan een deel verandert.
 Controle: `scripts/test-samen.mjs` en `scripts/e2e/samen.mjs`.
+
+## v2.15.0: profiel met handvatten en volledig scherm
+Stap 1, Profiel → Vrij.
+- Elk punt heeft twee handvatten (bézier). Zolang je er geen versleept, loopt de lijn vanzelf vloeiend door de punten zoals vroeger; bij het eerste handvat (of *Hoek*) krijgen alle punten hun eigen handvatten, zonder dat de vorm verandert.
+- *Vloeiend*: de twee handvatten blijven op één lijn. *Hoek*: elk apart; die hoek is een rand die je kan afronden.
+- Shift tijdens het slepen: recht opzij of recht omhoog. Dubbelklik: punt erbij of weg.
+- De lijn mag terugbuigen, maar niet zichzelf kruisen: dan blijft de laatste goede stand staan. Ø en hoogte zijn altijd de echte buitenmaten van de lijn.
+- Volledig scherm (ook voor een SVG, enkel kijken en maten): raster in mm, zoomen met het wiel, schuiven door de achtergrond te slepen, waarden intypen. De 3D-vorm wordt pas bij *Klaar* (of Esc) gemaakt; *Annuleren* laat alles zoals het was.
+- Data: `{ t, s, in: [s, t], uit: [s, t], hoek }` per punt. Afronding op een hoek tussenin: `p` + nummer van het punt.
+- Test: `node scripts/test-profiel.mjs`, in de browser `scripts/e2e/profiel-punten.mjs`.

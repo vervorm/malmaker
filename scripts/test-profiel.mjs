@@ -86,4 +86,27 @@ for (const [n, b, key] of [['vaas', vaas, 'onder'], ['svg-lijn', S, B.randen(S).
 assert.deepEqual(B.leesBasis(JSON.parse(JSON.stringify({ ...L, rand: { s1: 5, onzin: 3 } }))), { ...L, rand: { s1: 5 } });
 assert.deepEqual(B.leesBasis(JSON.parse(JSON.stringify(vrij))), vrij);
 assert.equal(B.leesBasis({ id: 'profiel', bron: 'svg' }), null);
+// handvatten: vastleggen verandert de vorm niet, ook niet met een punt erbij
+const vast = P.zetPunten(vrij, P.vastleggen(vrij.punten)); assert.deepEqual(vast.maten, vrij.maten); bij(maak(vast).v, m0.v, 1e-4);
+const plus = P.voegPuntToe(vast, { s: 0.8, t: 0.55 }); assert.equal(plus.i, 2); assert.equal(plus.basis.punten.length, 5); bij(maak(plus.basis).v, m0.v, 1e-4);
+// vloeiend: het andere handvat blijft op één lijn; hoek: het blijft staan
+const op1Lijn = (p, m) => { const v = (q) => [(q[0] - p.s) * m.b / 2, (q[1] - p.t) * m.h], a = v(p.in), b = v(p.uit); return Math.abs(a[0] * b[1] - a[1] * b[0]) / (Math.hypot(...a) * Math.hypot(...b)); };
+const glad = P.zetHandvat(vrij.punten, 1, 'uit', [1.2, 0.5], vrij.maten); assert.ok(op1Lijn(glad[1], vrij.maten) < 1e-6);
+const hk = P.zetHandvat(P.zetHoek(vrij.punten, 1, true, vrij.maten), 1, 'uit', [0.7, 0.4], vrij.maten); assert.deepEqual(hk[1].in, P.vastleggen(vrij.punten)[1].in);
+assert.ok(op1Lijn(P.zetHoek(hk, 1, false, vrij.maten)[1], vrij.maten) < 1e-6);
+// een bocht voorbij de punten telt mee in Ø en hoogte
+const bol = P.zetPunten(vrij, glad), mb = maak(bol); assert.ok(bol.maten.b > 90); bij(mb.d[0], bol.maten.b, 2e-3); bij(mb.d[2], bol.maten.h, 2e-3); bij(mb.lo[2] + 1, 1, 1e-2);
+// een hoek is een rand die je kan afronden en die zijn nummer volgt als er een punt bij komt
+const kn = P.zetPunten(vrij, hk); assert.deepEqual(B.randen(kn).map((r) => r.key).sort(), ['boven', 'onder', 'p1']);
+const kr = { ...kn, rand: { p1: 3 } }; assert.ok(Math.abs(maak(kr).v - maak(kn).v) > 1);
+const k2 = P.voegPuntToe(kr, { s: 0.8, t: 0.15 }); assert.deepEqual(k2.basis.rand, { p2: 3 }); assert.deepEqual(P.wisPunt(k2.basis, k2.i).rand, { p1: 3 }); assert.deepEqual(P.wisPunt(kr, 1).rand, {});
+assert.deepEqual(B.leesBasis(JSON.parse(JSON.stringify(kr))), kr);
+// omgekrulde rand: de lijn zakt naar buiten (overhang), draait rond en eindigt binnenin, lager dan de top
+const pt = (s, t, i, u) => ({ s, t, in: i, uit: u });
+const krul = P.zetPunten(vrij, [pt(0.7, 0, [0.7, 0], [0.7, 0.3]), pt(0.7, 0.85, [0.65, 0.7], [0.72, 0.93]), pt(1, 0.85, [0.9, 0.78], [1.1, 0.92]), pt(0.8, 1, [0.95, 1.05], [0.8, 1])]);
+assert.ok(krul.punten[3].t < 1 && P.past(krul)); const mk = maak(krul); bij(mk.d[0], krul.maten.b, 2e-3); bij(mk.d[2], krul.maten.h, 2e-3); assert.ok(mk.v > 0);
+assert.deepEqual(B.leesBasis(JSON.parse(JSON.stringify(krul))), krul);
+// kruisen wordt geweigerd en komt ook niet binnen uit een bestand
+const kruis = { ...vrij, punten: P.vastleggen(vrij.punten).map((p, i) => (i === 1 ? { ...p, hoek: true, uit: [0, 1.5], in: [0, 0.9] } : p)) };
+assert.equal(P.past(kruis), false); assert.deepEqual(B.leesBasis(kruis).punten, vrij.punten);
 console.log('profiel ok');
