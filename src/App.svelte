@@ -11,7 +11,7 @@
   import { vormVlak, vormRelief, leesWand, wandPast, wandHoogte, wandPlaat, wandLost, kernRelief, zelfdeVlak, verplaatsMesh, rechtop } from './lib/gebogen.js';
   import { saveLast, loadLast } from './lib/lastfile.js';
   import { BASISVORMEN, MAAT_MIN, MAAT_MAX, nieuweBasis, leesBasis, randen, randenBijPunt, wisselRanden, maakBasis, verplaats, matenVan, zetMaten, naamVan } from './lib/basisvormen.js';
-  import { profielUitSvg, wijzigProfiel, zetPunten, kader } from './lib/profiel.js';
+  import { profielUitSvg, wijzigProfiel, kader } from './lib/profiel.js';
   import { leesSvg } from './lib/svg.js';
   import ProfielEditor from './lib/ProfielEditor.svelte';
   import { VOET_DEFAULTS, addVoet, splitVoet, voetNaden } from './lib/voet.js';
@@ -351,7 +351,7 @@
   function wijzigBasis(nieuw) {
     error = '';
     let s;
-    try { s = maakBasis(nieuw); } catch (e) { error = e.message || String(e); return; }
+    try { s = maakBasis(nieuw); } catch (e) { error = e.message || String(e); return false; }
     basis = nieuw; basisPer[nieuw.id] = nieuw;
     solids = [s]; base = s;
     const an = G.analyzeShape(base), oud = axisInfo;
@@ -371,6 +371,7 @@
     saveLast({ name: `${naamVan(nieuw)}.step`, data: null, basis: $state.snapshot(nieuw), solid: 0 });
     clearMold();
     refreshVariant();
+    return true;
   }
   function zetMaat(k, el) {
     const v = Math.round(Number(el.value) * 100) / 100;
@@ -1180,10 +1181,8 @@
                 </label>
               {/if}
             {/if}
-            <ProfielEditor {basis} uit={!!busy || rondModus} onpunten={(p) => wijzigBasis(zetPunten($state.snapshot(basis), p))} />
-            {#if basis.bron === 'vrij'}
-              <div class="profielbar"><button class="ghost small" disabled={!!busy || rondModus} onclick={() => wijzigBasis(zetPunten($state.snapshot(basis), [{ t: 0, s: 1 }, { t: 1, s: 1 }]))}>Recht maken</button></div>
-            {:else}
+            <ProfielEditor {basis} uit={!!busy || rondModus} onbasis={wijzigBasis} fout={error} />
+            {#if basis.bron === 'svg'}
               <div class="profielbar">
                 {#if basis.wijze === 'roteren'}
                   <span>As</span>
