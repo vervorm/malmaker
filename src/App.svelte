@@ -8,7 +8,7 @@
   import * as S from './lib/samen.js';
   import { castAnalysis, motherMold, printMold, motherEstimate, wallInfo, DIRS } from './lib/mother.js';
   import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
-  import { vormVlak, vormRelief, leesWand, wandPast, wandHoogte, wandPlaat, wandLost, kernRelief, zelfdeVlak, verplaatsMesh, rechtop } from './lib/gebogen.js';
+  import { vormVlak, vormRelief, leesWand, hoekRanden, GEEN_RAND, wandPast, wandHoogte, wandPlaat, wandLost, kernRelief, zelfdeVlak, verplaatsMesh, rechtop } from './lib/gebogen.js';
   import { saveLast, loadLast } from './lib/lastfile.js';
   import { BASISVORMEN, MAAT_MIN, MAAT_MAX, nieuweBasis, leesBasis, randen, randenBijPunt, wisselRanden, maakBasis, verplaats, matenVan, zetMaten, naamVan } from './lib/basisvormen.js';
   import { profielUitSvg, wijzigProfiel, zetPunten, kader } from './lib/profiel.js';
@@ -793,11 +793,11 @@
     });
   }
 
-  // patronen (hoogtekaarten) en patroonwanden (per uniek maldeel één wand)
+  // patronen (hoogtekaarten) en patroonwanden (per uniek maldeel een of meer wanden)
   let patterns = $state([]);           // [{id, name, preview, hm, fit, tile, depth, uitloop}]
   let velden = $state([]);             // vlakken van de vorm met een patroon: [{id, punt, n, patId, ...vormVlak}]
   let selVeld = $state(null);
-  let patFaces = $state({});           // per maldeel, volgt uit velden: uid -> {desc (siliconen: plat vlak of gebogen wand), krom (raster van de wand), plat, patId, ids, mark: [{idx, start, count}]}
+  let patFaces = $state({});           // per maldeel, volgt uit velden: uid -> [{nr (vlak), desc (siliconen: plat vlak, zijwand of gebogen wand), krom (raster van de wand), plat, patId, ids, mark: [{idx, start, count}]}]
   let veldFouten = $state([]);
   let wallMsg = $state('');
   let activePat = $state(null);
@@ -818,7 +818,7 @@
     velden = velden.map((v) => (v.patId === id ? { ...v, patId: null } : v));
     if (activePat === id) activePat = patterns[0]?.id ?? null;
   }
-  function showFaceMarks() { viewer?.markFaces(Object.values(patFaces).flatMap((f) => f.mark)); }
+  function showFaceMarks() { viewer?.markFaces(Object.values(patFaces).flat().flatMap((f) => f.mark)); }
   // ---------- tab Patronen: vlakken tussen de snijvlakken aanklikken ----------
   let veldSeq = 0, veldBodem = false;
   function leesVeld(punt, n, seams = cutsAndSeams().seams) {
@@ -839,6 +839,13 @@
     velden = velden.map((v) => ({ ...v, ...leesVeld(v.punt, v.n, seams) })).filter((v) => v.ok && !al.has(v.sleutel) && al.add(v.sleutel));
   }
   const inset = () => (mold.motherKind === 'print' ? 0 : (mold.patMargin || 0) + (mold.patClear || 0));
+  // vrije rand per zijde; aan een scherpe hoek met twee patronen wat meer. Hoekdelen zijn vaak hetzelfde
+  // blok, een kwartslag gedraaid: een vlak van een ander hoekdeel telt dan mee.
+  const veldRanden = $derived.by(() => {
+    if (mold.motherKind === 'print' || !velden.length || !variant) return new Map(velden.map((v) => [v.id, [0, 0, 0, 0]]));
+    const b = G.bounds(variant), m = [0, 1, 2].map((k) => (b.min[k] + b.max[k]) / 2), alle = velden.map((v) => v.wand);
+    return new Map(velden.map((v) => [v.id, hoekRanden(v.wand, alle, mold.patThick || 0, mold.patMargin || 0, v.draai, m).map((e) => e + inset())]));
+  });
   // patroon op de vorm tonen, zoals het op de klei komt
   const veldCache = new Map();
   function tekenVelden() {
@@ -846,9 +853,9 @@
     if (step >= 2 || rondModus || !hasBase) { viewer.setPatronen([]); return; }
     const print = mold.motherKind === 'print', lijst = [], houd = new Set();
     for (const v of velden) {
-      const P = patById(v.patId), rand = Math.min(inset(), v.wand.smal / 2 - 1, v.wand.H / 2 - 1);
+      const P = patById(v.patId), rand = (veldRanden.get(v.id) || GEEN_RAND).map((q, k) => Math.max(0, Math.min(q, (k < 2 ? v.wand.smal : v.wand.H) / 2 - 1)));
       const k = JSON.stringify([v.sleutel, v.wand, v.pull, rand, print, P && [P.id, P.fit, P.tile, P.depth, P.uitloop]]); houd.add(k);
-      if (!veldCache.has(k)) veldCache.set(k, vormRelief(v.wand, P ? P.hm : null, P && { fit: P.fit, tile: P.tile || 40, depth: P.depth || 0, uitloop: print || P.uitloop, vanafHoek: v.plat && !print }, v.plat ? null : v.pull && [...v.pull], Math.max(0, rand)));
+      if (!veldCache.has(k)) veldCache.set(k, vormRelief(v.wand, P ? P.hm : null, P && { fit: P.fit, tile: P.tile || 40, depth: P.depth || 0, uitloop: print || P.uitloop, vanafHoek: v.plat && !print }, v.plat ? null : v.pull && [...v.pull], rand));
       lijst.push({ mesh: veldCache.get(k), color: v.id === selVeld ? '#d9822b' : '#e0b04a' });
     }
     for (const k of veldCache.keys()) if (!houd.has(k)) veldCache.delete(k);
@@ -856,7 +863,7 @@
   }
   let veldTimer;
   $effect(() => {
-    void [step, rondModus, hasBase, velden, selVeld, mold.motherKind, mold.patMargin, mold.patClear, ...patterns.flatMap((q) => [q.fit, q.tile, q.depth, q.uitloop])];
+    void [step, rondModus, hasBase, velden, selVeld, mold.motherKind, veldRanden, ...patterns.flatMap((q) => [q.fit, q.tile, q.depth, q.uitloop])];
     clearTimeout(veldTimer); veldTimer = setTimeout(() => untrack(tekenVelden), 60);
   });
   $effect(() => { const aan = step === 1.5 && !busy; untrack(() => { if (viewer) viewer.onVlak = aan ? klikVlak : null; }); });
@@ -873,13 +880,25 @@
         const b = G.bounds(p.shape); if ([0, 1, 2].some((k) => c[k] < b.min[k] - 0.2 || c[k] > b.max[k] + 0.2)) return;
         p.shape.faces.forEach((f, j) => { const d = measureDistanceBetween(pt, f); if (d < best) { best = d; idx = i; fi = j; } });
       });
-      const m = idx < 0 ? 'hoort bij geen enkel maldeel' : koppel(idx, fi, v.patId);
+      const m = idx < 0 ? 'hoort bij geen enkel maldeel' : koppel(idx, fi, v.patId, nr + 1);
       if (m) veldFouten = [...veldFouten, `vlak ${nr + 1}: ${m}`];
     });
+    // pas als alle wanden van een deel gekend zijn: de extra rand aan een hoek, en hoe hoog de uitsparing komt
+    const dik = mold.patThick || 0, mg = mold.patMargin || 0, rand = mg + (mold.patClear || 0);
+    for (const [uid, fs] of Object.entries(patFaces)) {
+      const rep = moldPieces.find((q) => q.uid === uid), dir = DIRS.find((q) => q.a === rep.pull.a && q.s === rep.pull.s), alle = fs.map((f) => f.krom.wand);
+      for (const f of fs) {
+        const extra = hoekRanden(f.krom.wand, alle, dik, mg);
+        f.fout = f.plat && !f.krom.zij && !f.desc ? 'hier past geen patroonplaat' : wandPast(f.krom.wand, dik, rand, extra);
+        if (f.fout) f.desc = null;
+        else if (f.desc) f.desc = { ...f.desc, extra };
+        else f.desc = { ...f.krom, extra, z: wandHoogte(f.krom.wand, rep.shape, dir, dik, mg, extra) - dik };
+      }
+    }
     showFaceMarks();
   }
   // geeft '' of de reden waarom het niet kan
-  function koppel(idx, fi, patId) {
+  function koppel(idx, fi, patId, nr) {
     const piece = moldPieces[idx], face = piece.shape.faces[fi], mesh = viewer.pieces[idx].userData.mesh.userData.piece.mesh;
     const dir = DIRS.find((q) => q.a === piece.pull.a && q.s === piece.pull.s), rand = (mold.patMargin || 0) + (mold.patClear || 0), plat = face.geomType === 'PLANE';
     const inf = plat ? wallInfo(face, piece.shape, dir, variant, rand) : null;
@@ -893,46 +912,51 @@
     } catch { krom = { ok: false, msg: 'geen bruikbaar vlak' }; }
     if (!krom.ok) return `${piece.uid}: ${krom.msg}`;
     const mark = (hier?.ok ? hier.ids : [fi]).map((i) => ({ idx, start: mesh.faceGroups[i].start, count: mesh.faceGroups[i].count }));
-    const ids = [...krom.ids].sort((a, b) => a - b).join(), al = patFaces[piece.uid];
-    if (al) {
-      if (al.ids !== ids) return `${piece.uid} heeft al een patroon op een ander vlak`;
-      patFaces = { ...patFaces, [piece.uid]: { ...al, patId: al.patId ?? patId, mark: [...al.mark, ...mark] } };
-      return '';
-    }
-    let desc = inf?.ok ? inf.desc : null;
-    if (!plat && !wandPast(krom.wand, mold.patThick || 0, rand)) desc = { ...krom, z: wandHoogte(krom.wand, rep.shape, repDir, mold.patThick || 0, mold.patMargin || 0) - (mold.patThick || 0) };
-    patFaces = { ...patFaces, [piece.uid]: { desc, krom, plat, patId, ids, mark } };
+    const ids = [...krom.ids].sort((a, b) => a - b).join(), al = patFaces[piece.uid] || [], zelfde = al.find((q) => q.ids === ids);
+    if (zelfde) { zelfde.patId ??= patId; zelfde.mark.push(...mark); return ''; }
+    const n = (w) => w.op(w.W / 2, w.H / 2).n, n0 = n(krom.wand), over = al.find((q) => n(q.krom.wand).reduce((t, v, k) => t + v * n0[k], 0) < -0.7);
+    if (over) return `${piece.uid} heeft al een patroon recht ertegenover (vlak ${over.nr})`;
+    patFaces[piece.uid] = [...al, { nr, desc: inf?.ok ? inf.desc : null, krom, plat, patId, ids, mark }];
     return '';
   }
   // zichtbaar patroonvlak: bij de siliconen mal blijft er rond de plaat een rand vrij, bij de printmal niet
-  const patMaat = (v) => fmt(v - 2 * inset());
+  const patMaat = (v) => { const r = veldRanden.get(v.id) || GEEN_RAND; return `${fmt(v.wand.W - r[0] - r[1])} × ${fmt(v.wand.H - r[2] - r[3])}`; };
+  // melding in de tab Patronen. Siliconen: een vlakke zijwand mag, het reliëf haakt daar een beetje. Printmal: één patroon per deel
+  function veldMsg(v, i) {
+    if (mold.motherKind !== 'print') return v.zij ? '' : v.vast;
+    return v.vast || (velden.slice(0, i).some((q) => q.cel === v.cel && !q.vast) ? EEN : '');
+  }
+  const EEN = 'printmal: één patroon per maldeel';
   const heeftGebogen = $derived(velden.some((v) => !v.plat));
   const FLAT = { w: 2, h: 2, v: new Float32Array(4) };
   // plaat met patroon patId (null/onbekend = blanco, vlak gelijk met de wand)
   function plateMesh(pt, patId = pt.patId) {
     const P = patById(patId);
-    if (pt.wand) return wandPlaat(pt.wand, P ? P.hm : null, P, pt.maat);   // in de ruimte van het maldeel
+    if (pt.wand) return wandPlaat(pt.wand, P ? P.hm : null, P && { fit: P.fit, tile: P.tile || 40, depth: P.depth || 0, uitloop: P.uitloop, vanafHoek: pt.zij }, pt.maat);   // in de ruimte van het maldeel
     return patternPlate(pt.W, pt.D, P ? P.hm : FLAT, { base: pt.thick, depth: P ? P.depth : 0, tileW: P ? P.tile : 40, fit: P ? P.fit : true, undercut: pt.undercut || 0, rDir: pt.rDir, upDir: pt.upDir, res: P ? undefined : Math.max(pt.W, pt.D) });
   }
   // alle platen voor een wand: elk toegevoegd patroon + 1 blanco
   function allPlates(pt) {
-    const los = (id) => (pt.wand ? rechtop(plateMesh(pt, id), pt.maat.up) : plateMesh(pt, id));
+    const los = (id) => (pt.wand ? rechtop(plateMesh(pt, id), pt.maat.up, pt.zij ? pt.wand.N[0][0] : null) : plateMesh(pt, id));
     return [...patterns.map((q) => ({ name: q.name || `patroon-${q.id}`, mesh: los(q.id) })), { name: 'blanco', mesh: los(null) }];
   }
   // printmal: reliëf op de kern van de bodem, in de ruimte van de mal. null als het op dit deel niet kan
-  function kernFout(uid, mm) {
-    const k = patFaces[uid]?.krom;
-    if (!k) return 'dit vlak kan niet in de printmal';
+  function kernFout(f, mm) {
     if (!mm.dir.ok) return 'niet losbaar';
     if (mm.zijkern) return 'de holtevorm zit aan een zijwand';
-    return wandLost(k.wand, losVec(mm.dir));
+    return wandLost(f.krom.wand, losVec(mm.dir));
+  }
+  // de wand die in de printmal een patroon krijgt: niets rekt daar, dus één per deel
+  function kernWand(uid, mm) {
+    const kan = (patFaces[uid] || []).filter((f) => !kernFout(f, mm));
+    return kan.find((f) => f.patId != null) || kan[0] || null;
   }
   const losVec = (d) => [0, 1, 2].map((k) => (k === d.a ? d.s : 0));
   function kernMesh(uid, mm, patId) {
-    const P = patById(patId);
-    return P && patFaces[uid] && !kernFout(uid, mm) ? verplaatsMesh(kernRelief(patFaces[uid].krom.wand, P.hm, P, losVec(mm.dir)), mm.place) : null;
+    const P = patById(patId), f = P && kernWand(uid, mm);
+    return f ? verplaatsMesh(kernRelief(f.krom.wand, P.hm, P, losVec(mm.dir)), mm.place) : null;
   }
-  const kernReliefs = (uid, mm) => (patFaces[uid] ? patterns.map((q) => ({ name: q.name || `patroon-${q.id}`, mesh: kernMesh(uid, mm, q.id) })).filter((q) => q.mesh) : []);
+  const kernReliefs = (uid, mm) => (kernWand(uid, mm) ? patterns.map((q) => ({ name: q.name || `patroon-${q.id}`, mesh: kernMesh(uid, mm, q.id) })).filter((q) => q.mesh) : []);
   const fmt = (v) => (Math.round(v * 10) / 10).toString().replace('.', ',');
   function copiesOf(uid) { return Math.max(1, Math.round(mold.motherCopiesBy?.[uid] || 1)); }
   function setCopies(uid, v) { mold.motherCopiesBy = { ...(mold.motherCopiesBy || {}), [uid]: Math.max(1, Math.min(12, Math.round(Number(v) || 1))) }; }
@@ -941,18 +965,15 @@
       const r = masterRows.find((q) => q.uid === p.uid && q.print);
       return r ? { side: r.side, size: r.size, ml: '', bad: !r.ok } : { side: '', size: [], ml: '' };
     }
-    const e = motherEstimate(p.dims, p.pull, p.volume, copiesOf(p.uid), { sil: mold.motherSil, wall: mold.motherWall, flange: mold.motherFlange, base: mold.motherBase, extraH: patFaces[p.uid]?.desc ? patFaces[p.uid].desc.z + (mold.patThick || 0) - p.dims[p.pull.a] : 0 });
+    const e = motherEstimate(p.dims, p.pull, p.volume, copiesOf(p.uid), { sil: mold.motherSil, wall: mold.motherWall, flange: mold.motherFlange, base: mold.motherBase, extraH: Math.max(0, ...(patFaces[p.uid] || []).filter((f) => f.desc).map((f) => f.desc.z + (mold.patThick || 0) - p.dims[p.pull.a])) });
     return { side: DIRS.find((q) => q.a === p.pull.a && q.s === p.pull.s)?.label, size: e.size.map(Math.round), ml: e.silMl };
   }
-  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherKind, mold.pmWall, mold.pmBase, mold.pmFlange, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), JSON.stringify(Object.entries(patFaces).map(([u, f]) => [u, f.desc])), mold.patThick, mold.patMargin, mold.patClear, mold.patUnder].join('|'); }
-  // waarom het patroon op dit deel niet kan ('' = kan wel)
+  function motherKey() { return [moldPieces.length, moldInfo?.ms, mold.motherKind, mold.pmWall, mold.pmBase, mold.pmFlange, mold.motherSil, mold.motherBase, mold.motherWall, mold.motherFlange, mold.motherRibs, mold.motherRibH, mold.motherRibTol, JSON.stringify(mold.motherCopiesBy || {}), JSON.stringify(Object.entries(patFaces).map(([u, fs]) => [u, fs.map((f) => [f.nr, f.desc])])), mold.patThick, mold.patMargin, mold.patClear, mold.patUnder].join('|'); }
+  // welke patronen op dit deel niet kunnen: ['vlak 2, reden']
   function patFout(uid, mm) {
-    const f = patFaces[uid];
-    if (!f) return '';
-    if (mm.kind === 'print') return kernFout(uid, mm);
-    return f.desc ? (f.plat ? '' : plaatFout(f)) : 'hier past geen patroonplaat';
+    const k = mm.kind === 'print' ? kernWand(uid, mm) : null;
+    return (patFaces[uid] || []).map((f) => [f.nr, mm.kind !== 'print' ? f.fout : kernFout(f, mm) || (f === k ? '' : EEN)]).filter((q) => q[1]).map(([nr, m]) => `vlak ${nr}, ${m}`);
   }
-  const plaatFout = (f) => (f.desc?.wand ? wandPast(f.desc.wand, mold.patThick || 0, (mold.patMargin || 0) + (mold.patClear || 0)) : '');
   function computeMasters() {
     const key = motherKey();
     if (masterCache?.key === key) return masterCache.rows;
@@ -965,7 +986,7 @@
         continue;
       }
       const mm = motherMold(p.master || p.shape, r.best, { sil: mold.motherSil, base: mold.motherBase, wall: mold.motherWall, flange: mold.motherFlange, ribs: mold.motherRibs, ribH: mold.motherRibH, ribTol: mold.motherRibTol, copies: copiesOf(p.uid), pieceVolume: p.volume, preview: true,
-        pattern: patFaces[p.uid]?.desc && !plaatFout(patFaces[p.uid]) ? { desc: patFaces[p.uid].desc, patId: patFaces[p.uid].patId, margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear, undercut: mold.patUnder } : null });
+        patterns: (patFaces[p.uid] || []).filter((f) => f.desc).map((f) => ({ nr: f.nr, desc: f.desc, patId: f.patId, margin: mold.patMargin, thick: mold.patThick, clearance: mold.patClear, undercut: mold.patUnder })) });
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
     masterCache = { key, rows };
@@ -990,10 +1011,10 @@
           const mm = r.mm, gap = 0, ts = Math.max(6, colW * 0.08), e = ts * 0.8;
           items.push({ uid: r.uid, role: 'gips', color, ...msh(mm.gips), pos: [x, 0, 0] });
           items.push({ uid: r.uid, role: 'printmal', color: '#7d8fa6', ...msh(mm.bottom), pos: [x, -rowD, 0] });
-          const inMal = patFaces[r.uid]?.patId ?? null, rel = kernMesh(r.uid, mm, inMal);
+          const kw = kernWand(r.uid, mm), inMal = kw?.patId ?? null, rel = kernMesh(r.uid, mm, inMal);
           if (rel) items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: rel, pos: [x, -rowD, 0] });
           // de andere bodems (elk patroon + blanco) los eronder
-          if (patFaces[r.uid] && patterns.length && !kernFout(r.uid, mm)) [...patterns.map((q) => q.id), null].filter((id) => id !== inMal).forEach((id, k) => {
+          if (kw && patterns.length) [...patterns.map((q) => q.id), null].filter((id) => id !== inMal).forEach((id, k) => {
             const pos = [x, -(2 + k) * rowD, 0], los = kernMesh(r.uid, mm, id);
             items.push({ uid: r.uid, role: 'label', label: id == null ? 'bodem blanco' : `bodem ${patById(id).name}`, labelAt: [-colW * 0.45, 0, 0], labelW: colW * 0.95, pos: [x, pos[1] + mm.size[1] / 2 + 10, 0] });
             items.push({ uid: r.uid, role: 'printmal', color: '#7d8fa6', ...msh(mm.bottom), pos });
@@ -1026,20 +1047,25 @@
           items.push({ uid: r.uid, role: 'maat', pos: [x, -2 * rowD, 0], dims: [dimX(iw, -id / 2 - e, 0, n1(iw)), dimY(id, iw / 2 + e, 0, n1(id)), dimZ(iw / 2 + e, -id / 2, 0, sh, n1(sh)), dimZ(-iw / 2 - e, -id / 2, 0, mm.sil, 'sil ' + n1(mm.sil))] });
         }
         // patroonplaten in hun uitsparing in de (omgedraaide) siliconen mal
-        const pt = r.mm.pattern;
-        const pm = pt?.on ? plateMesh(pt) : null;
-        if (pm) {
+        let y0 = -3 * rowD + rowD * 0.3, onderaan = null;
+        for (const pt of r.mm.patterns) {
+          if (!pt.on) continue;
+          const pm = plateMesh(pt);
           const leg = (o) => (pt.wand ? verplaatsMesh(pm, (v) => { const q = pt.place(v); return [q[0] + o[0], -(q[1] + o[1]), pt.top - q[2]]; }) : translateMesh(pm, [pt.cx + o[0], -(pt.cy + o[1]), pt.top - pt.z - pt.thick]));
           for (const o of pt.at) items.push({ uid: r.uid, role: 'patroon', color: '#e0b04a', mesh: leg(o), pos: [x, -2 * rowD, 0] });
-          // alle platen los eronder (elk patroon + blanco), reliëf naar boven
+          // alle platen los eronder (elk patroon + blanco), reliëf naar boven; per wand een groep
           const ps = allPlates(pt), [pw, pd, ph] = pt.wand ? ps.at(-1).mesh.maat : [pt.W, pt.D, pt.thick], stap = pd + (pt.wand ? 4 * Math.max(0, ...patterns.map((q) => q.depth)) : 2 * (pt.undercut || 0)) + 6;
-          lowY = Math.min(lowY, -3 * rowD + rowD * 0.3 - (ps.length - 1) * stap - pd / 2);
-          { const ts = Math.max(5, colW * 0.06), y0 = -3 * rowD + rowD * 0.3, e = ts * 1.2;
-            items.push({ uid: r.uid, role: 'maat', pos: [x, y0, 0], dims: [
-              { a: [-pw / 2, pd / 2 + e, 0], b: [pw / 2, pd / 2 + e, 0], text: fmt(pw), tick: [0, 1, 0], size: ts },
-              { a: [pw / 2 + e, -pd / 2, 0], b: [pw / 2 + e, pd / 2, 0], text: fmt(pd), tick: [1, 0, 0], size: ts },
-              { a: [-pw / 2 - e, pd / 2, 0], b: [-pw / 2 - e, pd / 2, ph], text: fmt(ph), tick: [1, 0, 0], size: ts }] }); }
-          ps.forEach((q, k) => items.push({ uid: r.uid, role: 'patroon', color: q.name === 'blanco' ? '#cfc6b4' : '#e0b04a', mesh: q.mesh, pos: [x, -3 * rowD + rowD * 0.3 - k * stap, 0] }));
+          const ts = Math.max(5, colW * 0.06), e = ts * 1.2;
+          if (onderaan != null) y0 = onderaan - pd / 2 - 4 * e;
+          onderaan = y0 - (ps.length - 1) * stap - pd / 2;
+          lowY = Math.min(lowY, onderaan);
+          if (r.mm.patterns.length > 1) items.push({ uid: r.uid, role: 'label', label: `vlak ${pt.nr}`, labelAt: [pw / 2 + 4 * e, 0, 0], labelW: colW * 0.95, pos: [x, y0, 0] });
+          items.push({ uid: r.uid, role: 'maat', pos: [x, y0, 0], dims: [
+            { a: [-pw / 2, pd / 2 + e, 0], b: [pw / 2, pd / 2 + e, 0], text: fmt(pw), tick: [0, 1, 0], size: ts },
+            { a: [pw / 2 + e, -pd / 2, 0], b: [pw / 2 + e, pd / 2, 0], text: fmt(pd), tick: [1, 0, 0], size: ts },
+            { a: [-pw / 2 - e, pd / 2, 0], b: [-pw / 2 - e, pd / 2, ph], text: fmt(ph), tick: [1, 0, 0], size: ts }] });
+          const y = y0;
+          ps.forEach((q, k) => items.push({ uid: r.uid, role: 'patroon', color: q.name === 'blanco' ? '#cfc6b4' : '#e0b04a', mesh: q.mesh, pos: [x, y - k * stap, 0] }));
           hasPlates = true;
         }
       });
@@ -1358,13 +1384,13 @@
         <div class="card">
           <h3>Vlakken met patroon</h3>
           {#if wallMsg}<p class="warn">{wallMsg}</p>{/if}
-          {#each velden as v, i (v.id)}{#if v.vast}<p class="warn">Vlak {i + 1}: {v.vast}</p>{/if}{/each}
+          {#each velden as v, i (v.id)}{#if veldMsg(v, i)}<p class="warn">Vlak {i + 1}: {veldMsg(v, i)}</p>{/if}{/each}
           {#if velden.length}
             <table class="walls">
               <thead><tr><th>Vlak</th><th title="Breedte × hoogte van het patroonvlak op de klei (mm)">B × H (mm)</th><th>Patroon</th><th></th></tr></thead>
               <tbody>
                 {#each velden as v, i (v.id)}
-                  <tr class:on={selVeld === v.id} onclick={() => (selVeld = v.id)}><td>{i + 1}</td><td><b>{patMaat(v.wand.W)} × {patMaat(v.wand.H)}</b></td>
+                  <tr class:on={selVeld === v.id} onclick={() => (selVeld = v.id)}><td>{i + 1}</td><td><b>{patMaat(v)}</b></td>
                     <td><select value={v.patId ?? ''} onchange={(e) => { const id = Number(e.currentTarget.value) || null; velden = velden.map((q) => (q.id === v.id ? { ...q, patId: id } : q)); }}>
                       <option value="">blanco</option>
                       {#each patterns as q}<option value={q.id}>{q.name}</option>{/each}
@@ -1589,8 +1615,8 @@
             </div>
           {/if}
           {#if veldFouten.length}<div class="alarm">{#each veldFouten as f}<div><b>⚠</b> Patroon op {f}</div>{/each}</div>{/if}
-          {#if view === 'master' && masterRows.some((q) => q.pat)}
-            <div class="alarm">{#each masterRows.filter((q) => q.pat) as q}<div><b>⚠</b> {q.uid}: geen patroon, {q.pat}</div>{/each}</div>
+          {#if view === 'master' && masterRows.some((q) => q.pat?.length)}
+            <div class="alarm">{#each masterRows as q}{#each q.pat || [] as m}<div><b>⚠</b> {q.uid}: geen patroon op {m}</div>{/each}{/each}</div>
           {/if}
           {#if mold.motherKind === 'print' && view === 'master' && masterRows.some((q) => q.print && !q.ok)}
             <div class="alarm">{#each masterRows.filter((q) => q.print && !q.ok) as q}<div><b>⚠</b> {q.uid}: niet losbaar uit een printmal</div>{/each}</div>

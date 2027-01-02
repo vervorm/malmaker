@@ -195,21 +195,27 @@ export function motherMold(shape, dir, opts = {}) {
   gips1 = m1;
   // patroonvlak: grootste rechthoekige vlak aan de holtekant (ligt op de vorm, kijkt naar boven).
   // De master krijgt daar een verhoging (rand 'margin' vrij, dikte 'thick'): de uitsparing voor de patroonplaat.
-  let pattern = null;
+  // Meer wanden met een patroon: elk een eigen uitsparing. Eerst de vlakken zoeken, dan pas de master wijzigen.
+  const patterns = [], lijst = (opts.patterns || []).filter((P) => P?.desc);
   const place = (v) => { const q = rotDir(v, dir); return [q[0] - (mn[0] + mx[0]) / 2, q[1] - (mn[1] + mx[1]) / 2, q[2] + base - mn[2]]; }; // ruimte van het deel -> op de bodem
-  if (opts.pattern?.desc?.wand) {
-    // gebogen wand: zelfde uitsparing, maar evenwijdig met de bocht; enkel onder en boven een achtersnede
-    const P = opts.pattern, { wand, up, pull } = P.desc, o = { margin: P.margin ?? 3, thick: P.thick ?? 3, clearance: P.clearance ?? 0.2, undercut: Math.max(0, P.undercut ?? 0.5), up, pull };
-    const v0 = measureVolume(m1), uit = orientDown(wandUitsparing(wand, o), dir).translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]), vu = Math.abs(measureVolume(uit));
-    m1 = m1.fuse(uit);
-    const erbij = measureVolume(m1) - v0;   // een mislukte vereniging niet stil laten passeren
-    if (!(erbij > 0.5 * vu && erbij < 1.01 * vu) || m1.solids.length !== 1) throw new Error('de uitsparing voor de patroonplaat lukt niet op deze wand');
-    pattern = { wand, maat: o, place, W: wand.W - 2 * (o.margin + o.clearance), D: wand.H - 2 * (o.margin + o.clearance), thick: o.thick, undercut: o.undercut, on: P.on !== false, patId: P.patId };
-  } else if (opts.pattern?.desc) {
-    const P = opts.pattern, mg = P.margin ?? 3, th = P.thick ?? 3, pc = P.clearance ?? 0.2, uc = Math.max(0, P.undercut ?? 0.5);
+  const vlakken = gips1.faces;
+  for (const P of [...lijst.filter((q) => !q.desc.wand), ...lijst.filter((q) => q.desc.wand)]) {
+    const mg = P.margin ?? 3, th = P.thick ?? 3, pc = P.clearance ?? 0.2, uc = Math.max(0, P.undercut ?? 0.5), ex = P.desc.extra || [0, 0, 0, 0];
+    const mee = { on: P.on !== false, patId: P.patId, nr: P.nr };
+    if (P.desc.wand) {
+      // gebogen wand of zijwand: uitsparing evenwijdig met de wand; enkel onder en boven een achtersnede
+      const { wand, up, pull, zij } = P.desc, o = { margin: mg, thick: th, clearance: pc, undercut: uc, up, pull, extra: ex };
+      const v0 = measureVolume(m1), uit = orientDown(wandUitsparing(wand, o), dir).translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, base - mn[2]]), vu = Math.abs(measureVolume(uit));
+      m1 = m1.fuse(uit);
+      const erbij = measureVolume(m1) - v0;   // een mislukte vereniging niet stil laten passeren
+      if (!(erbij > 0.5 * vu && erbij < 1.01 * vu) || m1.solids.length !== 1) throw new Error('de uitsparing voor de patroonplaat lukt niet op deze wand');
+      const r = 2 * (mg + pc);
+      patterns.push({ wand, zij, maat: o, place, W: wand.W - r - ex[0] - ex[1], D: wand.H - r - ex[2] - ex[3], thick: th, undercut: uc, ...mee });
+      continue;
+    }
     const ds = P.desc;
     let best = null;
-    for (const f of m1.faces) {
+    for (const f of vlakken) {
       if (f.geomType !== 'PLANE') continue;
       const n = f.normalAt(f.center).toTuple();
       if (n[2] < 0.999) continue;
@@ -219,22 +225,21 @@ export function motherMold(shape, dir, opts = {}) {
       best = { A, fa, fb, z: f.center.z };
       break;
     }
-    if (best) {
-      const x0 = best.fa[0] + mg, x1 = best.fb[0] - mg, y0 = best.fa[1] + mg, y1 = best.fb[1] - mg;
-      if (x1 - x0 > 5 && y1 - y0 > 5) {
-        // achtersnede: de uitsparing wordt naar onder toe 'uc' breder, de siliconen houdt de plaat vast
-        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w0 = x1 - x0, d0 = y1 - y0;
-        let bump;
-        if (uc > 0) {
-          bump = drawRectangle(w0, d0).sketchOnPlane('XY', [cx, cy, best.z - 0.01])
-            .loftWith(drawRectangle(w0 + 2 * uc, d0 + 2 * uc).sketchOnPlane('XY', [cx, cy, best.z + th]));
-        } else bump = makeBox([x0, y0, best.z - 0.01], [x1, y1, best.z + th]);
-        if (P.on !== false) m1 = m1.fuse(bump);
-        const ax = imageAxes(dir), rm = rotDir(ax.r, dir), um = rotDir(ax.up, dir);
-        pattern = { cx, cy, W: w0 - 2 * pc, D: d0 - 2 * pc, z: best.z, thick: th, undercut: uc, on: P.on !== false, patId: P.patId,
-          rDir: [rm[0], rm[1]], upDir: [um[0], um[1]] };
-      }
-    }
+    if (!best) continue;
+    const ax = imageAxes(dir), rm = rotDir(ax.r, dir), um = rotDir(ax.up, dir);
+    // extra rand [links, rechts, onder, boven] van het beeld -> zijden van de master
+    const e = (k, s) => (Math.abs(rm[k]) > 0.5 ? ex[rm[k] * s > 0 ? 1 : 0] : ex[um[k] * s > 0 ? 3 : 2]);
+    const x0 = best.fa[0] + mg + e(0, -1), x1 = best.fb[0] - mg - e(0, 1), y0 = best.fa[1] + mg + e(1, -1), y1 = best.fb[1] - mg - e(1, 1);
+    if (!(x1 - x0 > 5 && y1 - y0 > 5)) continue;
+    // achtersnede: de uitsparing wordt naar onder toe 'uc' breder, de siliconen houdt de plaat vast
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w0 = x1 - x0, d0 = y1 - y0;
+    let bump;
+    if (uc > 0) {
+      bump = drawRectangle(w0, d0).sketchOnPlane('XY', [cx, cy, best.z - 0.01])
+        .loftWith(drawRectangle(w0 + 2 * uc, d0 + 2 * uc).sketchOnPlane('XY', [cx, cy, best.z + th]));
+    } else bump = makeBox([x0, y0, best.z - 0.01], [x1, y1, best.z + th]);
+    if (P.on !== false) m1 = m1.fuse(bump);
+    patterns.push({ cx, cy, W: w0 - 2 * pc, D: d0 - 2 * pc, z: best.z, thick: th, undercut: uc, ...mee, rDir: [rm[0], rm[1]], upDir: [um[0], um[1]] });
   }
   // meerdere masters in één siliconen mal: raster, 'gap' siliconen tussen de masters
   const cnt = Math.max(1, Math.round(opts.copies ?? 1)), gap = opts.gap ?? sil;
@@ -278,7 +283,7 @@ export function motherMold(shape, dir, opts = {}) {
   frame = frame.cut(ring(gh));                                                            // groeven onderaan
   const frameB = frame.clone().rotate(180, [0, 0, 0], [0, 0, 1]);
   const silVol = (2 * px) * (2 * py) * (Hm + sil) - cnt * (opts.pieceVolume ?? 0);
-  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], inner: [2 * px, 2 * py], H, Hm, sil, base, ribH: rh, copies: cnt, gips: [w1, d1, H], pattern: pattern && { ...pattern, at, top: base + Hm + sil } };
+  const out = { masterOnPlate, frame, frameB, silMl: Math.round(silVol / 1000), size: [2 * ox, 2 * oy, kh], inner: [2 * px, 2 * py], H, Hm, sil, base, ribH: rh, copies: cnt, gips: [w1, d1, H], patterns: patterns.map((q) => ({ ...q, at, top: base + Hm + sil })).sort((p, q) => (p.nr ?? 0) - (q.nr ?? 0)) };
   if (opts.preview) {
     // siliconen mal: blok binnen het kader boven de bodem, min de master; omgedraaid (holte open naar boven)
     const silicone = makeBox([-px, -py, base], [px, py, kh]).cut(m);

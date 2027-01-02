@@ -57,7 +57,7 @@ for (const [naam, vorm, seams, eis, o] of gevallen.filter((_, i) => i % OF === P
   if (!w.ok) continue;
   const o2 = { ...MAAT, up: w.up, pull: w.pull };
   test(`${naam}: uitsparing in de siliconen mal, plaat past erin`, () => {
-    const mm = motherMold(p.master || p.shape, dir, { pattern: { desc: w, ...MAAT }, preview: true, pieceVolume: p.volume });
+    const mm = motherMold(p.master || p.shape, dir, { patterns: [{ desc: w, ...MAAT }], preview: true, pieceVolume: p.volume });
     const leeg = motherMold(p.master || p.shape, dir, { pieceVolume: p.volume });
     const d = R.measureVolume(mm.masterOnPlate) - R.measureVolume(leeg.masterOnPlate), A = (w.wand.W - 6) * (w.wand.H - 6);
     assert.equal(mm.masterOnPlate.solids.length, 1); assert.equal(mm.silicone.solids.length, 1);

@@ -151,7 +151,7 @@ Eenmalig nodig: Settings → Pages → Source: "GitHub Actions".
 Tab 2, Patronen (mag je overslaan):
 - "+ patroon": laad een of meer hoogtekaarten (PNG/JPG, wit = hoog op de klei). Per patroon: naam, diepte, "passend" (beeld precies over het vlak) of herhalen met een breedte (mm).
 - Klik een vlak aan op de vorm. Het vlak loopt tot aan de snijvlakken; het patroon staat er meteen op. B × H (mm) = het zichtbare patroonvlak op de klei; stem je PNG daarop af. Nog een vlak = nog eens klikken, per vlak een eigen patroon of blanco.
-- Verplaats je een snijvlak, dan volgt het patroonvlak. Moedermallen zoekt bij elk vlak het juiste maldeel; per uniek maldeel kan er één wand een patroon krijgen.
+- Verplaats je een snijvlak, dan volgt het patroonvlak. Moedermallen zoekt bij elk vlak het juiste maldeel; een maldeel kan meer wanden met een patroon hebben (zie v2.15.0).
 - Het beeld staat op de klei zoals je het tekent: boven = boven (vloer: boven = +Y), van buiten bekeken.
 - De master krijgt op die wand een verhoging met achtersnede, de siliconen mal dus een uitsparing. Per aangeduide wand exporteert de app een plaat voor elk toegevoegd patroon (`<deel>-patroonplaat-<patroon>-x<n>.stl`) plus een vlakke `<deel>-patroonplaat-blanco-x<n>.stl` voor gladde wanden. Patroon "blanco" in de tabel = uitsparing met vlakke plaat.
 - Instellingen: Plaatdikte, Rand, Speling plaat (rondom kleiner dan de uitsparing), Achtersnede.
@@ -302,3 +302,11 @@ Open gipsvlak van het blok: de buitenkant met de minste ondersnijding, de onderk
 buren één tand. Samenvoegingen horen bij de vorm (ook in het instellingenbestand) en gelden voor elke herhaling van die delen.
 Een vlak verschuiven mag; komt er een vlak bij of valt er een weg, dan vervallen enkel de samenvoegingen waarvan een deel verandert.
 Controle: `scripts/test-samen.mjs` en `scripts/e2e/samen.mjs`.
+
+## v2.15.0: meer dan één patroon per maldeel
+- Elke wand van een maldeel kan een eigen patroon (of blanco) krijgen: klik gewoon meer vlakken aan. Ook de zijwand en de vloer van een hoekdeel, die evenwijdig staan met de losrichting. Het reliëf blijft daar recht en overal even diep, dus het haakt (keuze van Steven: recht lossen, scherp reliëf).
+- Siliconen: per wand een eigen uitsparing en platen, `<deel>-patroonplaat-vlak<n>-<patroon>-x<n>.stl`; met één wand blijft de naam zonder `vlak<n>`. Aan een scherpe hoek tussen twee wanden met patroon wordt de rand aan die kant een plaatdikte breder (3 wordt 6 mm), anders raken de uitsparingen elkaar. B × H in de tab Patronen houdt daar rekening mee.
+- Hoekdelen die hetzelfde blok zijn, krijgen overal dezelfde patronen, ook als je de vlakken op verschillende hoeken aanklikt.
+- Twee wanden recht tegenover elkaar op één deel (halve kubus) gaat niet: melding.
+- Printmal: één patroon per deel, op de wand die met de bodem loskomt. De andere vlakken krijgen een melding.
+- Code: `hoekRanden` in `src/lib/gebogen.js`, `patterns` in `motherMold`. Controle: `node scripts/test-meer.mjs` en `scripts/e2e/meer.mjs`.
