@@ -7,6 +7,8 @@ header h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
 header p { margin: 2px 0 10px; color: var(--muted); }
 header { position: relative; }
 header > button { position: absolute; top: 0; right: 0; font-size: 11px; padding: 2px 8px; }
+header .stappen { position: absolute; top: 0; right: 104px; display: flex; gap: 4px; }
+header .stappen button { font-size: 13px; line-height: 1; padding: 3px 8px; }
 section { border-top: 1px solid var(--line); padding: 12px 0; }
 h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 8px; }
 label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }

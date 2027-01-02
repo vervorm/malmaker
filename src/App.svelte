@@ -1,11 +1,12 @@
 <script>
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { importSTEP, importSTL, makeVertex, measureDistanceBetween, measureVolume } from 'replicad';
   import { initOC } from './lib/occ.js';
   import { Viewer } from './lib/viewer.js';
   import * as G from './lib/geom.js';
   import { exportZip, exportPlates, download } from './lib/export.js';
   import * as S from './lib/samen.js';
+  import { Stappen } from './lib/stappen.js';
   import { castAnalysis, motherMold, printMold, motherEstimate, wallInfo, DIRS } from './lib/mother.js';
   import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
   import { vormVlak, vormRelief, leesWand, wandPast, wandHoogte, wandPlaat, wandLost, kernRelief, zelfdeVlak, verplaatsMesh, rechtop } from './lib/gebogen.js';
@@ -125,6 +126,7 @@
   let step = $state(1); // 1 vlakken · 1.5 patronen · 2 maldelen · 3 moedermallen
   async function goStep(n) {
     if (n === step) return;
+    legStap();
     saveLast({ step: n });
     if (step === 3 && view === 'master') closeMasters();
     rondModus = false;
@@ -190,8 +192,8 @@
     const data = { malmaker: 1, bestand: fileName, ...(basis ? { basis: $state.snapshot(basis) } : {}), ...shapeSettings(), mal: $state.snapshot(mold) };
     download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${fileName || 'mal'}.malmaker.json`);
   }
-  async function loadSettingsFile(file) {
-    if (!file) return;
+  const loadSettingsFile = (file) => file && alsStap(() => leesInstellingen(file));
+  async function leesInstellingen(file) {
     try {
       const data = JSON.parse(await file.text());
       if (data.mal) mold = { ...MOLD_DEFAULTS, ...migrateMal(data.mal) };
@@ -232,20 +234,21 @@
     if (location.search.includes('debug')) window.__viewer = viewer;
     viewer.onSelect = (p, hit) => { if (samenModus && step === 2) { kiesDeel(p); return; } selected = p ? p.uid : ''; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? undercutOf : null); };
     viewer.onPlane = (pd) => selectPlane(pd ? { key: pd.key, kind: pd.kind, a: pd.kind === 'cut' ? pd.a : pd.axis, k: pd.k, pos: pd.pos } : null, true);
-    initOC().then(async () => { ocReady = true; busy = ''; await restoreLast(); }).catch((e) => { busy = ''; error = 'OpenCascade kon niet laden: ' + e.message; });
+    initOC().then(async () => { ocReady = true; busy = ''; await alsStap(restoreLast); stappen.begin(neem()); telStappen(); }).catch((e) => { busy = ''; error = 'OpenCascade kon niet laden: ' + e.message; });
   });
 
   // ---------- bestand ----------
   async function onFile(file, restore = null) {
     if (!file) return;
     if (/\.svg$/i.test(file.name)) return onSvg(file);
-    if (!restore) await saveLast({ name: file.name, data: await file.arrayBuffer(), basis: null, solid: null, mold: false, step: 1 });
+    const data = restore ? restore.data : await file.arrayBuffer();
+    if (!restore) await saveLast({ name: file.name, data, basis: null, solid: null, mold: false, step: 1 });
     await work('STEP-bestand inlezen…', async () => {
       const ext = file.name.toLowerCase().split('.').pop();
       const shape = ext === 'stl' ? await importSTL(file) : await importSTEP(file);
       solids = G.solidsOf(shape);
       if (!solids.length) throw new Error('geen volumelichaam (solid) gevonden in het bestand');
-      fileName = file.name.replace(/\.[^.]+$/, '');
+      fileName = file.name.replace(/\.[^.]+$/, ''); bron = { name: file.name, data };
       basis = null; rondModus = false; if (!restore) velden = [];
       if (!restore) mold.rim = 0; // nieuw bestand: gietrand altijd terug op 0 (Steven 1 jan 2027); herladen houdt de eigen keuze
       solidList = solids.map((s, i) => {
@@ -265,7 +268,7 @@
       b = profielUitSvg(leesSvg(await file.text()), file.name.replace(/\.[^.]+$/, ''), $state.snapshot(basisPer.profiel));
     } catch (e) { error = 'SVG inlezen mislukt: ' + (e.message || e); return; }
     try { maakBasis(b); } catch { b = { ...b, wijze: 'extruderen' }; }
-    if (await openBasis(b)) mold.rim = 0; // nieuw bestand, zoals bij een STEP
+    await alsStap(async () => { if (await openBasis(b)) mold.rim = 0; }); // nieuw bestand, zoals bij een STEP
   }
   // herladen: laatste vorm opnieuw inlezen, en de maldelen opnieuw genereren als die er waren
   async function restoreLast() {
@@ -279,25 +282,33 @@
   }
 
   // ---------- begin opnieuw (Steven 1 jan 2027): alles leeg; terug te halen tot er een nieuwe vorm is ----------
-  let vorige = null;
   let kanTerug = $state(false);
   function wisVormen(st, namen) {
     for (const k of Object.keys(st.vormen || {})) if (namen.some((n) => k.startsWith(n + '|'))) delete st.vormen[k];
   }
   async function beginOpnieuw() {
     if (!hasBase || busy) return;
+    legStap();
     busy = 'Leegmaken…';
-    await saveLast({}); // wachten tot alles wat nog bewaard moest worden er staat
-    vorige = { store: readStore(), last: await loadLast(), mold: $state.snapshot(mold), basisPer: { ...basisPer }, patterns, activePat, velden };
+    await alsStap(async () => {
+      await saveLast({}); // wachten tot alles wat nog bewaard moest worden er staat
+      if (stappen.nu) stappen.nu.store = readStore();
+      // bewaarde snijvlakken van deze vorm en van de basisvormen vergeten; de volgende vorm start ook leeg
+      const st = readStore();
+      wisVormen(st, [fileName, ...BASISVORMEN.map((v) => v.id), ...Object.values(basisPer).map(naamVan)]); st.leeg = true; writeStore(st);
+      maakLeeg();
+      kanTerug = true; busy = '';
+    });
+    if (stappen.nu) stappen.nu.store = readStore();
+  }
+  function maakLeeg() {
     if (picking) cancelPick();
-    clearTimeout(timer);
-    // bewaarde snijvlakken van deze vorm en van de basisvormen vergeten; de volgende vorm start ook leeg
-    const st = readStore();
-    wisVormen(st, [fileName, ...BASISVORMEN.map((v) => v.id), ...Object.values(basisPer).map(naamVan)]); st.leeg = true; writeStore(st);
+    clearTimeout(timer); timer = null;
     shapeKey = '';
     for (const k of Object.keys(basisPer)) delete basisPer[k];
     clearMold();
-    saveLast({ name: null, data: null, basis: null, solid: null, mold: false, step: 1 });
+    bron = { name: null, data: null };
+    saveLast({ ...bron, basis: null, solid: null, mold: false, step: 1 });
     hasBase = false; base = variant = body = null; solids = []; solidList = []; solidIdx = -1;
     fileName = ''; basis = null; rondModus = false; rondR = 5;
     zones = [[], [], []]; axisInfo = [null, null, null]; axes = [0, 1, 2].map(() => newAxis()); samen = leesSamen();
@@ -307,18 +318,90 @@
     secAxis = null; secT = 50; secFlip = false; explode = 0; showVorm = true; showMold = false; step = 1;
     error = restoredMsg = pickMsg = wallMsg = plateMsg = '';
     viewer.setVorm(null); viewer.setPlanes([], null); viewer.setZones([], null); viewer.setRanden(null);
-    kanTerug = true; busy = '';
   }
-  async function haalTerug() {
-    if (!vorige || hasBase || busy) return;
-    const v = vorige;
-    vorige = null; kanTerug = false;
-    writeStore(v.store);
-    mold = v.mold; Object.assign(basisPer, v.basisPer);
-    patterns = v.patterns; activePat = v.activePat;
-    await saveLast(v.last);
-    await restoreLast();
-    velden = v.velden; herleesVelden(); if (moldInfo) koppelVelden();
+  async function haalTerug() { while (!hasBase && nTerug && !busy) await stapTerug(); }
+
+  // ---------- ongedaan maken (Steven 2 jan 2027): elke wijziging van vorm, vlakken, patronen en malinstellingen is een stap ----------
+  // Een stand bewaart ook de vormen en de maldelen zelf: teruggaan is tonen, niet opnieuw rekenen.
+  const stappen = new Stappen();
+  let nTerug = $state(0), nVooruit = $state(0);
+  let blok = 0;            // > 0: meerdere wijzigingen die samen één stap zijn
+  let mal = null;          // de getoonde maldelen, zie toonMal
+  let bron = { name: null, data: null }; // bestand zoals het bewaard wordt voor herladen
+  const telStappen = () => { nTerug = stappen.terug.length; nVooruit = stappen.vooruit.length; };
+  // wat telt als wijziging; afgeleide gegevens (geldigheid, rasters, maldelen) niet
+  const vinger = () => JSON.stringify([hasBase, fileName, solidIdx, solidList, basis, voet, samen.groepen, mold,
+    axes.map((ax) => [ax.planes.map((p) => [p.pos, p.count]), ax.raster, ax.extra, ax.voet]),
+    patterns.map((q) => [q.id, q.name, q.fit, q.tile, q.depth, q.uitloop]), velden.map((v) => [v.id, v.patId, v.punt])]);
+  function neem() {
+    return untrack(() => ({
+      vinger: vinger(), hasBase, kanTerug, solids, solidList: $state.snapshot(solidList), solidIdx, base, zones, axisInfo: $state.snapshot(axisInfo), shapeKey, bron, fileName,
+      basis: $state.snapshot(basis), basisPer: { ...basisPer }, axes: $state.snapshot(axes), voet: $state.snapshot(voet), samen: $state.snapshot(samen), mold: $state.snapshot(mold),
+      patterns: patterns.map((q) => ({ ...q })), activePat, velden: velden.map((v) => ({ ...v })), mal, hadMal: !!mal, masterCache,
+    }));
+  }
+  function legStap(tab = step) { if (!blok && stappen.nu) { stappen.leg(neem(), tab); telStappen(); } }
+  // gevolg van de vorige wijziging (maldelen gemaakt of vervallen): zelfde stap
+  function volgStap() { if (!blok && stappen.nu) stappen.nu = { ...neem(), store: stappen.nu.store }; }
+  async function alsStap(fn) {
+    const tab = step;
+    blok++;
+    try { return await fn(); } finally { blok--; legStap(tab); }
+  }
+  $effect(() => { vinger(); void busy; untrack(() => { if (!busy && !aanHetTypen()) legStap(); }); });
+
+  // een getal dat nog ingetypt wordt is pas een stap als het veld klaar is
+  let veldNu = null; // { el, waarde, vinger } bij het begin van het typen
+  const tekstveld = (el) => el?.matches?.('input:not([type=checkbox]):not([type=range]):not([type=file])');
+  const aanHetTypen = () => tekstveld(document.activeElement) && veldNu?.el === document.activeElement && veldNu.el.value !== veldNu.waarde;
+  const merkVeld = (el) => { veldNu = tekstveld(el) ? { el, waarde: el.value, vinger: vinger() } : null; };
+  async function veldKlaar(e) { legStap(); await tick(); if (document.activeElement === e.target) merkVeld(e.target); }
+  async function toets(e) {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const k = e.key.toLowerCase(), vooruit = (k === 'z' && e.shiftKey) || (k === 'y' && e.ctrlKey);
+    if (k !== 'z' && !vooruit) return;
+    e.preventDefault();
+    // getypt maar nog niet toegepast: enkel het veld terugzetten
+    if (aanHetTypen() && vinger() === veldNu.vinger) { if (!vooruit) veldNu.el.value = veldNu.waarde; return; }
+    await (vooruit ? stapVooruit() : stapTerug());
+    await tick(); merkVeld(document.activeElement);
+  }
+  const stapTerug = () => wisselStap('terug');
+  const stapVooruit = () => wisselStap('vooruit');
+  async function wisselStap(kant) {
+    if (busy || blok || !stappen.nu) return;
+    if (timer) { clearTimeout(timer); refreshVariant(); } // laatste wijziging eerst afwerken
+    legStap();
+    const van = stappen.nu, r = stappen.ga(kant);
+    if (!r) return;
+    telStappen();
+    blok++;
+    try { await herstel(r.stand, r.tab, van); } finally { blok--; volgStap(); }
+  }
+  async function herstel(s, tab, van) {
+    if (s.store && (!s.hasBase || !van.hasBase)) writeStore(s.store); // over Begin opnieuw heen: ook de bewaarde vlakken van andere vormen
+    if (picking) cancelPick();
+    clearTimeout(timer); timer = null;
+    error = restoredMsg = pickMsg = wallMsg = plateMsg = samenMsg = ''; selPlane = null;
+    const kopie = structuredClone({ axes: s.axes, voet: s.voet, samen: s.samen, mold: s.mold, basis: s.basis });
+    const maten = () => { patterns = s.patterns.map((q) => ({ ...q })); activePat = s.activePat; mold = kopie.mold; for (const k of Object.keys(basisPer)) delete basisPer[k]; Object.assign(basisPer, s.basisPer); };
+    if (!s.hasBase) { maakLeeg(); maten(); kanTerug = s.kanTerug; return; }
+    const anderMal = s.mal !== mal || (s.hadMal && !s.mal), naar = tab === 3 && !s.hadMal ? 2 : tab;
+    rondModus = rondModus && naar === 1 && !!s.basis && s.basis.id === basis?.id;
+    if (view === 'master' && (anderMal || naar !== 3)) { view = 'mal'; viewer.showMother(false); }
+    maten();
+    solids = s.solids; solidList = s.solidList; solidIdx = s.solidIdx; base = s.base; zones = s.zones; axisInfo = s.axisInfo; fileName = s.fileName; bron = s.bron; basis = kopie.basis;
+    axes = kopie.axes; voet = kopie.voet; samen = kopie.samen; velden = s.velden.map((v) => ({ ...v })); if (!velden.some((v) => v.id === selVeld)) selVeld = null;
+    hasBase = true; kanTerug = false; shapeKey = s.shapeKey;
+    step = naar; showMold = naar >= 2;
+    if (anderMal) { clearMold(); if (s.mal) toonMal(s.mal); }
+    saveLast({ ...s.bron, basis: s.basis, solid: s.solidIdx, mold: s.hadMal, step: naar });
+    refreshVariant(false);
+    if (s.fileName !== van.fileName || !van.hasBase) viewer.fit(naar >= 2 && moldOuter ? moldOuter : G.bounds(variant));
+    if (s.hadMal && !s.mal) await generate(false); // te lang geleden om de maldelen zelf nog bij te houden
+    else if (mal) koppelVelden();
+    masterCache = s.masterCache;
+    if (naar === 3 && masterCache?.key === motherKey()) await openMasters();
   }
 
   // ---------- basisvormen (Steven 1 jan 2027): scherp, maten instelbaar, randen aanklikken om af te ronden ----------
@@ -342,7 +425,7 @@
       if (!restore) await saveLast({ name: `${naamVan(b)}.step`, data: null, basis: b, solid: 0, mold: false, step: 1 });
       if (!restore) velden = [];
       solids = [s]; solidList = [{ i: 0, label: '#1' }];
-      fileName = naamVan(b); basis = b; basisPer[b.id] = b; rondModus = false;
+      fileName = naamVan(b); bron = { name: `${fileName}.step`, data: null }; basis = b; basisPer[b.id] = b; rondModus = false;
       selectSolid(0);
       return true;
     });
@@ -367,8 +450,8 @@
       setPlanes(a, planes);
       if (ax.extra.trim()) ax.extra = ax.extra.split(/[;, ]+/).filter(Boolean).map((v) => (Number.isFinite(Number(v)) ? verplaats(Number(v), oud[a], nu) : v)).join('; ');
     });
-    shapeKey = keyFor(0);
-    saveLast({ name: `${naamVan(nieuw)}.step`, data: null, basis: $state.snapshot(nieuw), solid: 0 });
+    shapeKey = keyFor(0); bron = { name: `${naamVan(nieuw)}.step`, data: null };
+    saveLast({ ...bron, basis: $state.snapshot(nieuw), solid: 0 });
     clearMold();
     refreshVariant();
   }
@@ -555,10 +638,10 @@
     return planOf(a).toVariant(pos);
   }
   // ---------- variant ----------
-  let timer;
+  let timer = null;
   function changed() {
     clearTimeout(timer);
-    timer = setTimeout(() => refreshVariant(), 120);
+    timer = setTimeout(() => { timer = null; refreshVariant(); }, 120);
   }
   // ---------- variaties (Steven 14 dec): per as +0..+3 herhalingen, met de maat van de vorm ----------
   // herhaalbare elementen per as: 1 vlak = extruderen over de ingestelde afstand; 2+ vlakken = elke ruimte tussen twee vlakken
@@ -647,7 +730,9 @@
         seams: seams.map((s, a) => s.filter((p) => (p > bb.min[a] + 0.5 && p < bb.max[a] - 0.5) || Math.abs(p - bb.min[a]) < 0.01 || Math.abs(p - bb.max[a]) < 0.01)),
       };
       if (moldPieces.length && markStale) moldStale = true;
+      legStap();
       if (markStale || veldBodem !== !!mold.floorOne) herleesVelden(seams);
+      volgStap();
     } catch (e) {
       console.error(e); error = 'Verlengen mislukt: ' + (e.message || e);
     }
@@ -655,6 +740,7 @@
 
   // ---------- mal ----------
   function clearMold() {
+    mal = null;
     moldPieces = []; parts = []; moldInfo = null; moldStale = false; selected = ''; keuze = []; samenModus = false; samenMsg = ''; view = 'mal'; masterCache = null; patFaces = {};
     viewer?.setPieces([], null);
     saveLast({ mold: false });
@@ -715,7 +801,8 @@
     await herbouw({ grid: gridB, groepen: S.splits($state.snapshot(samen.groepen), cellen) });
   }
   // het nieuwe deel meteen kiezen: de gietbaarheid staat dan onder de stuklijst
-  async function herbouw(nieuw, cel = null) {
+  const herbouw = (nieuw, cel = null) => alsStap(() => bouwSamen(nieuw, cel));
+  async function bouwSamen(nieuw, cel) {
     const oud = samen;
     samen = nieuw; keuze = []; samenMsg = ''; selected = '';
     await generate(false);
@@ -726,6 +813,7 @@
   }
   async function generate(passend = true) {
     if (!variant) return;
+    legStap();
     await work('Maldelen en locks genereren…', async () => {
       if (voetFout) throw new Error('voet: ' + voetFout);
       const { seams } = cutsAndSeams();
@@ -739,8 +827,7 @@
         const f = r2.pieces.find((p) => p.plan === 'vloer');
         if (f && !(f.keys?.f)) Object.assign(f, { uid: 'onder-vloer-4M', count: 1, group: res.pieces.reduce((g, q) => Math.max(g, q.group || 0), 0) + 1, extra: true }), extra = f;
       }
-      moldPieces = extra ? [...res.pieces, extra] : res.pieces;
-      patFaces = {}; keuze = [];
+      const pieces = extra ? [...res.pieces, extra] : res.pieces;
       const { X, Y, Z } = res.grid;
       const c = [(res.outer.min[0] + res.outer.max[0]) / 2, (res.outer.min[1] + res.outer.max[1]) / 2];
       const half = [(res.outer.max[0] - res.outer.min[0]) / 2, (res.outer.max[1] - res.outer.min[1]) / 2];
@@ -755,22 +842,14 @@
           dir: [(pc[0] - c[0]) / half[0], (pc[1] - c[1]) / half[1], k * 0.8],
         };
       });
-      viewer.setPieces(list, c);
-      moldOuter = { min: res.outer.min, max: res.outer.max };
-      view = 'mal'; masterCache = null;
-      if (passend) viewer.fit(moldOuter);
-      viewer.setExplode(explode);
-      viewer.showPieces(showMold);
-      viewer.setVormOpacity(showMold ? 0.35 : 1);
-      viewer.setPlanes([], null);
-      parts = G.partsList(moldPieces).map((p) => {
+      const lijst = G.partsList(pieces).map((p) => {
         const item = list.find((q) => q.uid === p.uid)
           || { mesh: p.shape.mesh({ tolerance: 0.15, angularTolerance: 0.25 }), pull: p.pull, plain: p.plain && p.plain !== p.shape ? p.plain : null };
         let cast = null;
         if (p.type === 'mal') {
           const d = undercutOf(item.mesh, item);
           const r = { dirs: [d] };
-          const piece0 = moldPieces.find((q) => q.uid === p.uid);
+          const piece0 = pieces.find((q) => q.uid === p.uid);
           let why = '';
           if (d.vol >= 20) {
             // waar zit het? bereik langs de losrichting van de blokkerende vlakken
@@ -784,13 +863,26 @@
             ? { level: 'ok', text: 'gietbaar', dir: d.label, side: sideName(piece0, d, res.outer) }
             : { level: 'zwaar', text: `niet gietbaar: ondersnijding ${d.vol < 100 ? Math.round(d.vol) + " mm³" : (d.vol / 1000).toFixed(1) + " cm³"}, tot ${d.maxDepth.toFixed(0)} mm diep`, why, dir: d.label, side: sideName(piece0, d, res.outer) };
         }
-        return { uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, volume: p.volume, type: p.type, pull: p.pull, keys: p.keys, cast, color: palette(moldPieces.find((q) => q.uid === p.uid).group) };
+        return { uid: p.uid, count: p.count, dims: p.dims, vol: p.volume, volume: p.volume, type: p.type, pull: p.pull, keys: p.keys, cast, color: palette(pieces.find((q) => q.uid === p.uid).group) };
       });
-      moldInfo = { total: res.pieces.length, unique: parts.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z }, pour: res.pourInfo, noH: layersWithoutHLocks(res.pieces) };
-      moldStale = false;
+      const info = { total: res.pieces.length, unique: lijst.length, ms: res.ms, log: res.lockLog, grid: { X, Y, Z }, pour: res.pourInfo, noH: layersWithoutHLocks(res.pieces) };
+      toonMal({ pieces, list, c, outer: { min: res.outer.min, max: res.outer.max }, parts: lijst, info });
+      if (passend) viewer.fit(moldOuter);
       saveLast({ mold: true });
       koppelVelden();
+      volgStap();
     });
+  }
+  // berekende maldelen tonen; ongedaan maken toont zo eerdere maldelen zonder te rekenen
+  function toonMal(m) {
+    mal = m;
+    moldPieces = m.pieces; moldOuter = m.outer; parts = m.parts; moldInfo = m.info; moldStale = false;
+    patFaces = {}; keuze = []; view = 'mal'; masterCache = null;
+    viewer.setPieces(m.list, m.c);
+    viewer.setExplode(explode);
+    viewer.showPieces(showMold);
+    viewer.setVormOpacity(showMold ? 0.35 : 1);
+    viewer.setPlanes([], null);
   }
 
   // patronen (hoogtekaarten) en patroonwanden (per uniek maldeel één wand)
@@ -969,6 +1061,7 @@
       rows.push({ uid: p.uid, dir: r.best, mm, count: p.count });
     }
     masterCache = { key, rows };
+    if (!blok && stappen.nu) stappen.nu.masterCache = masterCache;
     return rows;
   }
   async function openMasters() {
@@ -1116,6 +1209,8 @@
   }
 </script>
 
+<svelte:window onkeydown={toets} onfocusin={(e) => merkVeld(e.target)} onchange={veldKlaar} />
+
 <div class="app">
   <aside>
     <header>
@@ -1123,6 +1218,7 @@
       <p>Van STEP-vorm naar modulaire gipsmaldelen <span class="ver">{__APP_VERSION__}</span></p>
       {#if hasBase}<button class="ghost small" disabled={!!busy} onclick={beginOpnieuw}>Begin opnieuw</button>
       {:else if kanTerug}<button class="ghost small" disabled={!!busy} onclick={haalTerug}>Haal terug</button>{/if}
+      {#if hasBase || nTerug || nVooruit}<span class="stappen"><button class="ghost small" disabled={!nTerug || !!busy} onclick={stapTerug} title="Ongedaan maken (⌘Z)" aria-label="Ongedaan maken">↶</button><button class="ghost small" disabled={!nVooruit || !!busy} onclick={stapVooruit} title="Opnieuw (⇧⌘Z)" aria-label="Opnieuw uitvoeren">↷</button></span>{/if}
     </header>
 
     <nav class="steps">
