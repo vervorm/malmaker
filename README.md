@@ -302,3 +302,9 @@ Open gipsvlak van het blok: de buitenkant met de minste ondersnijding, de onderk
 buren één tand. Samenvoegingen horen bij de vorm (ook in het instellingenbestand) en gelden voor elke herhaling van die delen.
 Een vlak verschuiven mag; komt er een vlak bij of valt er een weg, dan vervallen enkel de samenvoegingen waarvan een deel verandert.
 Controle: `scripts/test-samen.mjs` en `scripts/e2e/samen.mjs`.
+
+## v2.16.0: ongedaan maken
+- **⌘Z** één stap terug, **⇧⌘Z** vooruit (ook Ctrl, en ↶ ↷ bovenaan), tot 50 stappen. Alles wat je instelt telt: vorm, maten, afrondingen, voet, vlakken, patronen, samenvoegen, malinstellingen, een andere vorm laden en **Begin opnieuw**. Camera, doorsnede en zichtbaarheid niet.
+- De app springt naar de tab van de wijziging. Stonden er maldelen, dan komen die terug zonder rekenen; van de 10 laatste mallen wordt dat bijgehouden, oudere worden opnieuw gegenereerd.
+- Een getal intypen is één stap. Half getypt en nog niet toegepast: ⌘Z zet enkel het veld terug. Na herladen is de lijst leeg.
+- Code: `src/lib/stappen.js`; in `App.svelte` neemt `neem()` de stand en zet `herstel()` ze terug. Nieuwe instelling erbij? Zet ze in `vinger()`, `neem()` en `herstel()`. Controle: `node scripts/test-stappen.mjs` en `scripts/e2e/ongedaan.mjs <uitmap> <vorm|mal|patroon>`.
