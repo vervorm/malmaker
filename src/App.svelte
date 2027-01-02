@@ -5,6 +5,7 @@
   import { Viewer } from './lib/viewer.js';
   import * as G from './lib/geom.js';
   import { exportZip, exportPlates, download } from './lib/export.js';
+  import * as S from './lib/samen.js';
   import { castAnalysis, motherMold, printMold, motherEstimate, wallInfo, DIRS } from './lib/mother.js';
   import { loadHeightmap, patternPlate, translateMesh } from './lib/pattern.js';
   import { vormVlak, vormRelief, leesWand, wandPast, wandHoogte, wandPlaat, wandLost, kernRelief, zelfdeVlak, verplaatsMesh, rechtop } from './lib/gebogen.js';
@@ -149,8 +150,9 @@
   }
   // vormspecifiek: snijvlakken, herhalingen, naden en gietgatpositie
   function shapeSettings() {
-    return { assen: $state.snapshot(axes), voet: $state.snapshot(voet), gietgat: mold.pourAt ? [...mold.pourAt] : null };
+    return { assen: $state.snapshot(axes), voet: $state.snapshot(voet), samen: $state.snapshot(samen), gietgat: mold.pourAt ? [...mold.pourAt] : null };
   }
+  const leesSamen = (d) => (Array.isArray(d?.groepen) && Array.isArray(d.grid) && d.grid.length === 3 ? { grid: d.grid, groepen: d.groepen } : { grid: null, groepen: [] });
   function applyAxes(saved) {
     axes = [0, 1, 2].map((a) => {
       const ax = { ...newAxis(), ...(saved[a] || {}) };
@@ -197,7 +199,7 @@
       const bv = leesBasis(data.basis);
       if (bv) await openBasis(bv);
       if (data.voet) voet = { ...VOET_DEFAULTS, ...data.voet };
-      if (data.assen && hasBase) { applyAxes(data.assen); clearMold(); refreshVariant(); }
+      if (data.assen && hasBase) { applyAxes(data.assen); samen = leesSamen(data.samen); clearMold(); refreshVariant(); }
       restoredMsg = `Instellingen geladen uit ${file.name}` + (data.bestand && data.bestand !== fileName ? ` (gemaakt voor ${data.bestand})` : '');
     } catch (e) { error = 'Instellingen laden mislukt: ' + (e.message || e); }
   }
@@ -228,7 +230,7 @@
   onMount(() => {
     viewer = new Viewer(viewEl);
     if (location.search.includes('debug')) window.__viewer = viewer;
-    viewer.onSelect = (p, hit) => { selected = p ? p.uid : ''; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? undercutOf : null); };
+    viewer.onSelect = (p, hit) => { if (samenModus && step === 2) { kiesDeel(p); return; } selected = p ? p.uid : ''; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? undercutOf : null); };
     viewer.onPlane = (pd) => selectPlane(pd ? { key: pd.key, kind: pd.kind, a: pd.kind === 'cut' ? pd.a : pd.axis, k: pd.k, pos: pd.pos } : null, true);
     initOC().then(async () => { ocReady = true; busy = ''; await restoreLast(); }).catch((e) => { busy = ''; error = 'OpenCascade kon niet laden: ' + e.message; });
   });
@@ -298,7 +300,7 @@
     saveLast({ name: null, data: null, basis: null, solid: null, mold: false, step: 1 });
     hasBase = false; base = variant = body = null; solids = []; solidList = []; solidIdx = -1;
     fileName = ''; basis = null; rondModus = false; rondR = 5;
-    zones = [[], [], []]; axisInfo = [null, null, null]; axes = [0, 1, 2].map(() => newAxis());
+    zones = [[], [], []]; axisInfo = [null, null, null]; axes = [0, 1, 2].map(() => newAxis()); samen = leesSamen();
     voet = { ...VOET_DEFAULTS }; voetFout = ''; mold = { ...MOLD_DEFAULTS };
     variantInfo = null; vormBB = null; moldOuter = null; gapWarn = {}; selPlane = null;
     patterns = []; activePat = null; velden = []; selVeld = null; hiddenUids = []; hiddenRoles = []; masterRows = [];
@@ -434,6 +436,7 @@
     const prev = st.vormen?.[key];
     mold.pourAt = null; restoredMsg = '';
     if (prev?.voet) voet = { ...VOET_DEFAULTS, ...prev.voet };
+    samen = leesSamen(prev?.samen);
     if (prev?.assen) {
       applyAxes(prev.assen);
       mold.pourAt = null;
@@ -652,7 +655,7 @@
 
   // ---------- mal ----------
   function clearMold() {
-    moldPieces = []; parts = []; moldInfo = null; moldStale = false; selected = ''; view = 'mal'; masterCache = null; patFaces = {};
+    moldPieces = []; parts = []; moldInfo = null; moldStale = false; selected = ''; keuze = []; samenModus = false; samenMsg = ''; view = 'mal'; masterCache = null; patFaces = {};
     viewer?.setPieces([], null);
     saveLast({ mold: false });
   }
@@ -669,12 +672,65 @@
     }
     return out;
   }
-  async function generate() {
+  // ---------- maldelen samenvoegen (Steven 2 jan 2027) ----------
+  let samen = $state({ grid: null, groepen: [] }); // vakken van de basisvorm die samen één blok zijn (zie lib/samen.js)
+  let samenModus = $state(false);
+  let keuze = $state([]);      // aangeklikte maldelen: index in moldPieces
+  let samenMsg = $state('');
+  const cellenVan = (p) => p.cellen || [[p.i, p.j, p.layer]];
+  let keuzeSamen = $derived(keuze.some((i) => moldPieces[i]?.cellen));
+  function zetSamenModus(aan) {
+    samenModus = aan; keuze = []; samenMsg = ''; selected = '';
+    viewer.markUndercuts('', null); viewer.highlight('');
+  }
+  function kiesDeel(p) {
+    if (!p) return;
+    samenMsg = '';
+    if (!['hoek', 'wand', 'vloer', 'binnen'].includes(moldPieces[p.idx]?.plan)) { samenMsg = 'Dit deel kan niet samengevoegd worden.'; return; }
+    keuze = keuze.includes(p.idx) ? keuze.filter((i) => i !== p.idx) : [...keuze, p.idx];
+    viewer.markUndercuts('', null); viewer.highlightDelen(keuze);
+  }
+  // vaknummers van de variant in de basisvorm; past bewaarde samenvoegingen aan als er naden bijkwamen of wegvielen
+  function samenVakken(seams) {
+    const voetNu = $state.snapshot(voet), basisNaden = metVoetNaden(base, [0, 1, 2].map((a) => planOf(a, true).seams));
+    const grid = G.nadenIn(G.bounds(variant), seams), gridB = G.nadenIn(G.bounds(addVoet(base, voetNu)), basisNaden);
+    if (samen.groepen.length && samen.grid) {
+      const g = S.pasAan($state.snapshot(samen.groepen), samen.grid, gridB);
+      if (g.length < samen.groepen.length) samenMsg = 'Vlakken gewijzigd: een samenvoeging is vervallen.';
+      samen = { grid: gridB, groepen: g };
+    }
+    return { lab: S.vakken(grid, gridB, toBase), gridB };
+  }
+  async function voegDelenSamen() {
+    const { lab, gridB } = samenVakken(cutsAndSeams().seams);
+    const cellen = keuze.flatMap((i) => cellenVan(moldPieces[i]));
+    const groepen = S.voegToe($state.snapshot(samen.groepen), cellen.map((c) => S.vakVan(lab, c)));
+    const heeft = (g, c) => g.some((q) => q.join() === c.join());
+    if (!S.groepenInVariant(lab, groepen).some((g) => cellen.every((c) => heeft(g, c)))) { samenMsg = 'Deze delen liggen niet naast elkaar, of zijn herhalingen van hetzelfde deel.'; return; }
+    await herbouw({ grid: gridB, groepen }, cellen[0]);
+  }
+  async function splitsDelen() {
+    const { lab, gridB } = samenVakken(cutsAndSeams().seams);
+    const cellen = keuze.map((i) => moldPieces[i]).filter((p) => p.cellen).flatMap(cellenVan).map((c) => S.vakVan(lab, c));
+    await herbouw({ grid: gridB, groepen: S.splits($state.snapshot(samen.groepen), cellen) });
+  }
+  // het nieuwe deel meteen kiezen: de gietbaarheid staat dan onder de stuklijst
+  async function herbouw(nieuw, cel = null) {
+    const oud = samen;
+    samen = nieuw; keuze = []; samenMsg = ''; selected = '';
+    await generate(false);
+    if (error) { samen = oud; return; }
+    const p = cel && moldPieces.find((q) => q.cellen?.some((c) => c.join() === cel.join()));
+    if (cel && !p) { samen = oud; await generate(false); samenMsg = 'Deze delen raken elkaar niet.'; return; }
+    if (p) selectPart(p.uid);
+  }
+  async function generate(passend = true) {
     if (!variant) return;
     await work('Maldelen en locks genereren…', async () => {
       if (voetFout) throw new Error('voet: ' + voetFout);
       const { seams } = cutsAndSeams();
-      const res = G.buildMold(variant, { ...mold, pourAt: null, seams });
+      const groepen = samen.groepen.length ? S.groepenInVariant(samenVakken(seams).lab, $state.snapshot(samen.groepen)) : [];
+      const res = G.buildMold(variant, { ...mold, pourAt: null, seams, samen: groepen });
       // vloer enkel in 3M+1F-delen: extra vloer uit één stuk (4M) voor de mal zonder herhaling
       let extra = null;
       const floors = res.pieces.filter((p) => p.plan === 'vloer');
@@ -684,7 +740,7 @@
         if (f && !(f.keys?.f)) Object.assign(f, { uid: 'onder-vloer-4M', count: 1, group: res.pieces.reduce((g, q) => Math.max(g, q.group || 0), 0) + 1, extra: true }), extra = f;
       }
       moldPieces = extra ? [...res.pieces, extra] : res.pieces;
-      patFaces = {};
+      patFaces = {}; keuze = [];
       const { X, Y, Z } = res.grid;
       const c = [(res.outer.min[0] + res.outer.max[0]) / 2, (res.outer.min[1] + res.outer.max[1]) / 2];
       const half = [(res.outer.max[0] - res.outer.min[0]) / 2, (res.outer.max[1] - res.outer.min[1]) / 2];
@@ -702,7 +758,7 @@
       viewer.setPieces(list, c);
       moldOuter = { min: res.outer.min, max: res.outer.max };
       view = 'mal'; masterCache = null;
-      viewer.fit(moldOuter);
+      if (passend) viewer.fit(moldOuter);
       viewer.setExplode(explode);
       viewer.showPieces(showMold);
       viewer.setVormOpacity(showMold ? 0.35 : 1);
@@ -1048,7 +1104,7 @@
     const mesh = it.plain ? it.plain.mesh({ tolerance: 0.15, angularTolerance: 0.25 }) : m;
     return { ...castAnalysis(mesh).dirs.find((q) => q.a === it.pull.a && q.s === it.pull.s), mesh };
   }
-  function selectPart(uid) { selected = selected === uid ? '' : uid; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? undercutOf : null); }
+  function selectPart(uid) { keuze = []; selected = selected === uid ? '' : uid; viewer.highlight(selected); viewer.markUndercuts(selected, showUndercut ? undercutOf : null); }
   // open zijde in woorden: buitenkant / holtekant / boven / onder
   function sideName(piece, dir, outer) {
     const b = G.bounds(piece.shape);
@@ -1341,6 +1397,24 @@
 
       {#if step === 2}
       <section>
+        {#if moldInfo}
+          <div class="card samen">
+            <div class="cardhead">
+              <h3>Samenvoegen</h3>
+              <div class="toggle small">
+                <button class:on={!samenModus} onclick={() => zetSamenModus(false)}>Uit</button>
+                <button class:on={samenModus} disabled={moldStale} onclick={() => zetSamenModus(true)}>Aan</button>
+              </div>
+            </div>
+            {#if samenModus}
+              <div class="platerow">
+                <button class="primary" disabled={keuze.length < 2 || !!busy || moldStale} onclick={voegDelenSamen}>Voeg samen ({keuze.length})</button>
+                <button disabled={!keuzeSamen || !!busy || moldStale} onclick={splitsDelen}>Splits</button>
+              </div>
+              {#if samenMsg}<p class="warn">{samenMsg}</p>{/if}
+            {/if}
+          </div>
+        {/if}
         <h2 class="hrow">Malinstellingen <button class="ghost small" onclick={resetMold} title="Alle malinstellingen terug naar de standaardwaarden">standaard</button></h2>
         <div class="card">
           <h3>Mal</h3>
@@ -1467,6 +1541,7 @@
               {/each}
             </tbody>
           </table>
+          {#if samenMsg && !samenModus}<p class="warn">{samenMsg}</p>{/if}
           {#if selected && parts.find((q) => q.uid === selected)?.cast}
             {@const sc = parts.find((q) => q.uid === selected).cast}
             <p class="selinfo" style="--c:{sc.level === 'ok' ? '#30a46c' : sc.level === 'licht' ? '#f5a623' : '#e5484d'}">{selected}: {sc.side} ({sc.dir}), {sc.text}.{#if sc.why}{" "}Oplossing: {sc.why}.{/if}{#if sc.level !== 'ok' && showUndercut}{" "}Rood = waar de siliconen het deel vasthoudt.{/if}</p>

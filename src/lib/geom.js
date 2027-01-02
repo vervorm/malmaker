@@ -269,6 +269,12 @@ const LAYER_NAMES = (nLayers, closed) => Array.from({ length: nLayers }, (_, i) 
   return 'midden';
 });
 
+// naden die de mal echt snijden: binnen de vorm, of exact op een buitenvlak ervan
+export function nadenIn(bb, seams) {
+  const onB = (a, v) => Math.abs(v - bb.min[a]) < 0.01 || Math.abs(v - bb.max[a]) < 0.01;
+  return [0, 1, 2].map((a) => [...new Set(seams[a].filter((v) => (v > bb.min[a] + 0.5 && v < bb.max[a] - 0.5) || onB(a, v)).map((v) => (onB(a, v) ? (Math.abs(v - bb.min[a]) < 0.01 ? bb.min[a] : bb.max[a]) : v)))].sort((x, y) => x - y));
+}
+
 export function buildMold(vorm, opts) {
   const t0 = Date.now();
   const bb = bounds(vorm);
@@ -343,12 +349,8 @@ export function buildMold(vorm, opts) {
   let M = block.cut(cavity);
   const T = { holte: Date.now() - t0 }; let tl = Date.now(); const lap = (k) => { T[k] = Date.now() - tl; tl = Date.now(); };
 
-  // naden binnen de vorm
   // naden binnen de vorm, of exact op een buitenvlak ervan (aangeklikt vlak)
-  const onB = (a, v) => Math.abs(v - bb.min[a]) < 0.01 || Math.abs(v - bb.max[a]) < 0.01;
-  const inside = (a, s) => [...new Set(s.filter((v) => (v > bb.min[a] + 0.5 && v < bb.max[a] - 0.5) || onB(a, v)).map((v) => (onB(a, v) ? (Math.abs(v - bb.min[a]) < 0.01 ? bb.min[a] : bb.max[a]) : v)))].sort((x, y) => x - y);
-  const sx = inside(0, opts.seams[0]), sy = inside(1, opts.seams[1]);
-  const sz = inside(2, opts.seams[2]);
+  const [sx, sy, sz] = nadenIn(bb, opts.seams);
   const X = [omin[0], ...sx, omax[0]], Y = [omin[1], ...sy, omax[1]];
   const Z = [omin[2], ...new Set([...sz, ...(lidLayer ? [bb.max[2]] : [])]), omax[2]].sort((x, y) => x - y);
   const layerNames = LAYER_NAMES(Z.length - 1, lidLayer);
@@ -383,10 +385,11 @@ export function buildMold(vorm, opts) {
   // vaste losrichting per deel (open gipsvlak = buitenkant van de mal)
   const lidK = closed ? Z.length - 2 : -1;
   for (const P of pieces) P.pull = pullFor(P, X, Y, lidK);
+  const lockLog = [...lockLog0];
+  if (opts.samen?.length) voegSamen(pieces, opts.samen, { min: omin, max: omax }, lockLog);
   for (const P of pieces) if (!P.pull) P.pull = bestPull(P.shape);
 
   // locks
-  const lockLog = [...lockLog0];
   const keyOpts = { ...opts, outer: { min: omin, max: omax } };
   // tussen dekselcellen van dezelfde strook geen tand (die worden samengevoegd)
   if (opts.tongue) addSplines(pieces, X, Y, Z, M, { ...opts, outer: { min: omin, max: omax }, lidSkip: closed ? { k: Z.length - 2, axis: stripAx } : null }, lockLog);
@@ -436,7 +439,7 @@ export function buildMold(vorm, opts) {
   if (stopPart) extras.push(stopPart);
 
   for (const p of pieces) {
-    if (p.plan !== 'strook') p.name = `${p.layerName}-${p.plan}`;
+    if (p.plan !== 'strook') p.name = `${p.layerName}-${p.plan}${p.cellen ? '-samen' : ''}`;
     p.type = 'mal';
   }
   const all = [...pieces, ...extras.map((e) => ({ ...e, layerName: 'los', plan: e.type, type: e.type || 'stop' }))];
@@ -468,6 +471,40 @@ function mergeCrumbs(pieces, X, Y) {
       break;
     }
   }
+}
+
+// ---------- samenvoegen (Steven 2 jan 2027) ----------
+// groepen: lijsten van vakken [i, j, laag] die samen één blok worden. Bodem uit één deel en deksel doen niet mee.
+function voegSamen(pieces, groepen, outer, log) {
+  const rang = ['hoek', 'wand', 'vloer', 'binnen'];
+  for (const g of groepen) {
+    const ps = pieces.filter((P) => rang.includes(P.plan) && g.some(([i, j, k]) => P.i === i && P.j === j && P.layer === k));
+    if (ps.length < 2) continue;
+    let sh = ps[0].shape.clone();
+    for (const q of ps.slice(1)) sh = sh.fuse(q.shape.clone());
+    try { sh = sh.simplify(); } catch {}
+    if (solidsOf(sh).length !== 1) { log.push(`samenvoegen: ${ps.map((q) => q.plan).join(' + ')} raken elkaar niet`); continue; }
+    const lagen = [...new Set([...ps].sort((p, q) => p.layer - q.layer).map((q) => q.layerName))];
+    const N = { ...ps[0], shape: sh, cellen: ps.map((q) => [q.i, q.j, q.layer]), vakken: ps.map((q) => q.cell),
+      layer: Math.min(...ps.map((q) => q.layer)), layerName: lagen.join('-'), plan: rang.find((n) => ps.some((q) => q.plan === n)),
+      cell: [[0, 1, 2].map((a) => Math.min(...ps.map((q) => q.cell[0][a]))), [0, 1, 2].map((a) => Math.max(...ps.map((q) => q.cell[1][a])))] };
+    N.pull = pullSamen(sh, ps, outer);
+    for (const q of ps) pieces.splice(pieces.indexOf(q), 1);
+    pieces.push(N);
+  }
+}
+// open gipsvlak van een samengevoegd blok: liefst een richting van de delen zelf, anders een andere buitenkant;
+// de onderkant enkel als het opzij echt niet lukt (meer dan 2 cm³ ondersnijding)
+function pullSamen(sh, ps, outer) {
+  const b = bounds(sh), dirs = castAnalysis(sh.mesh({ tolerance: 0.15, angularTolerance: 0.25 })).dirs;
+  const vol = (d) => dirs.find((q) => q.a === d.a && q.s === d.s).vol;
+  const buiten = (d) => Math.abs(d.s < 0 ? b.min[d.a] - outer.min[d.a] : b.max[d.a] - outer.max[d.a]) < 0.5;
+  const eigen = ps.map((q) => q.pull).filter(Boolean), zij = [{ a: 0, s: -1 }, { a: 0, s: 1 }, { a: 1, s: -1 }, { a: 1, s: 1 }];
+  const opzij = [...eigen.filter((d) => d.a !== 2), ...zij].filter(buiten), verticaal = [{ a: 2, s: -1 }, { a: 2, s: 1 }].filter(buiten);
+  const beste = (l) => l.reduce((m, d) => (!m || vol(d) < vol(m) - 20 ? d : m), null);
+  const o = beste(opzij), v = beste(verticaal);
+  const d = o && (vol(o) <= 2000 || !v || vol(v) >= vol(o)) ? o : v;
+  return d ? { a: d.a, s: d.s } : null;
 }
 
 // ---------- losrichting ----------
@@ -521,7 +558,8 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
   const { tgWidth = 20, tgHeight = 5, tgDraft = 45, tgDist = 12, clearance = 0.3, wall = 35, floor = 30, lid = 25, outer } = opts;
   const w = tgWidth, h = tgHeight, wt = Math.max(1, w - 2 * h * Math.tan(tgDraft * Math.PI / 180));
   const byCell = new Map();
-  for (const p of pieces) { const k = `${p.layer},${p.i},${p.j}`; byCell.set(k, [...(byCell.get(k) || []), p]); }
+  const cellenVan = (p) => p.cellen || [[p.i, p.j, p.layer]];
+  for (const p of pieces) for (const [i, j, l] of cellenVan(p)) { const k = `${l},${i},${j}`; byCell.set(k, [...(byCell.get(k) || []), p]); }
   const ops = new Map();
   const op = (p) => { if (!ops.has(p)) ops.set(p, { fuse: [], cut: [] }); return ops.get(p); };
   const inner = (P) => P.plan === 'vloer' || P.plan === 'binnen';
@@ -624,12 +662,29 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
       op(Fp).cut.push(groove);
     } catch (e) { log.push(`${tag}: tand mislukt (${e.message || e})`); }
   };
-  for (const A of pieces) {
+  // elk paar buren één keer; een samengevoegd blok kan over meerdere vakken aan dezelfde buur raken
+  const paren = [];
+  for (const A of pieces) for (const [ai, aj, ak] of cellenVan(A)) {
     // een bodem uit één deel ligt onder alle cellen van de laag erboven
-    const nb = A.plan === 'bodem' ? [...byCell.values()].map(([B]) => B).filter((B) => B.layer === 1).map((B) => [2, B.i, B.j, 1, Z[1]])
-      : [[0, A.i + 1, A.j, A.layer, X[A.i + 1]], [1, A.i, A.j + 1, A.layer, Y[A.j + 1]], [2, A.i, A.j, A.layer + 1, Z[A.layer + 1]]];
-    for (const [axis, i, j, k, pos] of nb) {
-      for (const B of byCell.get(`${k},${i},${j}`) || []) {
+    const nb = A.plan === 'bodem' ? [...byCell.keys()].map((k) => k.split(',').map(Number)).filter(([l]) => l === 1).map(([, i, j]) => [2, i, j, 1, Z[1]])
+      : [[0, ai + 1, aj, ak, X[ai + 1]], [1, ai, aj + 1, ak, Y[aj + 1]], [2, ai, aj, ak + 1, Z[ak + 1]]];
+    for (const [axis, i, j, k, pos] of nb) for (const B of byCell.get(`${k},${i},${j}`) || []) {
+      if (B === A) continue;
+      if (!A.cellen && !B.cellen) { paren.push({ A, B, axis, pos }); continue; }
+      const G0 = [X, Y, Z], ca = [ai, aj, ak], cb = [i, j, k];
+      // contactvlak tussen deze twee vakken; aansluitende contactvlakken van hetzelfde paar horen samen
+      let vak = [0, 1, 2].map((a) => (a === axis ? [-Infinity, Infinity] : A.plan === 'bodem' ? [G0[a][cb[a]], G0[a][cb[a] + 1]] : [G0[a][ca[a]], G0[a][ca[a] + 1]]));
+      for (let q = paren.length - 1; q >= 0; q--) {
+        const P = paren[q];
+        if (P.A !== A || P.B !== B || P.axis !== axis || P.pos !== pos || [0, 1, 2].some((a) => P.vak[a][0] > vak[a][1] + 0.01 || P.vak[a][1] < vak[a][0] - 0.01)) continue;
+        vak = vak.map((v, a) => [Math.min(v[0], P.vak[a][0]), Math.max(v[1], P.vak[a][1])]); paren.splice(q, 1);
+      }
+      paren.push({ A, B, axis, pos, vak });
+    }
+  }
+  {
+    {
+      for (const { A, B, axis, pos, vak } of paren) {
         if (opts.lidSkip && axis === opts.lidSkip.axis && A.layer === opts.lidSkip.k && B.layer === opts.lidSkip.k) continue;
         if (opts.floorOnly && A.plan !== 'vloer' && B.plan !== 'vloer') continue; // enkel de vloer nodig
         pt = Date.now(); const fa = facesOnPlane(A.shape, axis, pos, 1), fb = facesOnPlane(B.shape, axis, pos, -1); plap('faces');
@@ -637,12 +692,17 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
         const o = [0, 1, 2].filter((v) => v !== axis);
         const rect = (fs) => {
           const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-          for (const f of fs) { const [mn, mx] = f.boundingBox.bounds; for (const a of o) { lo[a] = Math.min(lo[a], mn[a]); hi[a] = Math.max(hi[a], mx[a]); } }
+          for (const f of fs) {
+            let [mn, mx] = f.boundingBox.bounds;
+            if (vak) { mn = mn.map((v, a) => Math.max(v, vak[a][0])); mx = mx.map((v, a) => Math.min(v, vak[a][1])); if (o.some((a) => mx[a] - mn[a] < 0.1)) continue; }
+            for (const a of o) { lo[a] = Math.min(lo[a], mn[a]); hi[a] = Math.max(hi[a], mx[a]); }
+          }
           return [lo, hi];
         };
         const [la, ha] = rect(fa), [lb, hb] = rect(fb);
         const lo = [0, 0, 0], hi = [0, 0, 0];
         for (const a of o) { lo[a] = Math.max(la[a], lb[a]); hi[a] = Math.min(ha[a], hb[a]); }
+        if (vak && o.some((a) => !(hi[a] - lo[a] > 0.1))) continue;
         const tag = `naad ${'xyz'[axis]}=${r1(pos)} (${A.name || A.plan}/${B.name || B.plan})`;
         if (ringN > 1 && (axis === 2 || !(opts.lidSkip && A.layer === opts.lidSkip.k))) {
           for (const s of ringSides(axis, lo, hi, B)) place(A, B, axis, pos, lo, hi, s, tag);
@@ -652,7 +712,14 @@ function addSplines(pieces, X, Y, Z, M, opts, log) {
         if ((A.pull.a === axis && A.pull.s > 0) || (B.pull.a === axis && B.pull.s < 0)) { log.push(`${tag}: valt op een open gipsvlak, geen tand`); continue; }
         const sideA = A.pull.a !== axis, sideB = B.pull.a !== axis;
         let p, ps = 0; // ps: aan welke kant (±) van p ligt het open gipsvlak
-        if (sideA && sideB) {
+        if (vak) {
+          // samengevoegd blok: de tand begint aan een buitenkant die de naad echt raakt, liefst het open gipsvlak van een van beide
+          const raakt = (d) => d.a !== axis && Math.abs(d.s < 0 ? lo[d.a] - outer.min[d.a] : hi[d.a] - outer.max[d.a]) < 0.5;
+          const alle = [0, 1].flatMap((a) => [{ a, s: -1 }, { a, s: 1 }]), eigen = [A.pull, B.pull].sort((u, v) => (u.a === 2) - (v.a === 2));
+          const d = [...eigen, ...alle, { a: 2, s: -1 }].find(raakt);
+          if (!d) { log.push(`${tag}: raakt geen buitenkant, geen tand`); continue; }
+          p = d.a; ps = d.s;
+        } else if (sideA && sideB) {
           if (A.pull.a !== B.pull.a) { log.push(`${tag}: buren hebben een andere losrichting, geen tand`); continue; }
           p = A.pull.a; ps = A.pull.s;
         } else if (sideA) { p = A.pull.a; ps = A.pull.s; }

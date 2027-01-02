@@ -309,6 +309,14 @@ export class Viewer {
       g.userData.mesh.material.transparent = !!uid && p.uid !== uid;
     }
   }
+  // losse exemplaren kiezen (op index), ook als er meerdere gelijke delen zijn
+  highlightDelen(idxs) {
+    for (const g of this.pieces) {
+      const m = g.userData.mesh;
+      m.material.color.set(idxs.includes(m.userData.piece.idx) ? 0xffb224 : g.userData.base);
+      m.material.opacity = 1; m.material.transparent = false;
+    }
+  }
   // ondersnijdingen van een onderdeel in rood tonen (analyze(mesh) -> {blockTri})
   markUndercuts(uid, analyze) {
     for (const g of this.pieces) {

@@ -293,3 +293,12 @@ Controle: `scripts/e2e/vlakken.mjs`.
 ## v2.13.0: tab Patronen
 - Vier tabs: Vlakken, Patronen, Maldelen, Moedermallen. De kaart Patronen en "Wand aanduiden" zijn weg uit Moedermallen; Plaatdikte, Rand, Speling plaat en Achtersnede staan nu in de tab Patronen.
 - Code: `vormVlak` en `vormRelief` in `src/lib/gebogen.js`. Controle: `scripts/e2e/patronen.mjs`.
+
+## v2.14.0: maldelen samenvoegen
+
+Tab Maldelen, kaart **Samenvoegen** (Aan): klik twee of meer buren aan in 3D en kies *Voeg samen*; *Splits* maakt een
+samengevoegd blok weer los. Ook vloerdelen, L-vormen en delen van twee lagen; niet het deksel en niet een bodem uit één deel.
+Open gipsvlak van het blok: de buitenkant met de minste ondersnijding, de onderkant enkel als het opzij niet lukt. Per paar
+buren één tand. Samenvoegingen horen bij de vorm (ook in het instellingenbestand) en gelden voor elke herhaling van die delen.
+Een vlak verschuiven mag; komt er een vlak bij of valt er een weg, dan vervallen enkel de samenvoegingen waarvan een deel verandert.
+Controle: `scripts/test-samen.mjs` en `scripts/e2e/samen.mjs`.
